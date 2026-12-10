@@ -20,4 +20,5 @@ vary:
     - stream/midtown_accept
     - stream/midtown_adversarial
 name: "{stream}_{repositioning}_{forecaster}"
+evaluation: evaluation/midtown_share50
 execution: execution/sequential

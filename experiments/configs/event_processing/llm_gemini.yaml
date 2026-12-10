@@ -1,0 +1,9 @@
+# The ingestor's regex reader with Gemini on top (HybridExtractor): posts the regex cannot read cleanly go to
+# Gemini through its OpenAI-compatible endpoint. The key comes from the terminal, never from a file:
+#   export GEMINI_API_KEY=...
+# Every prompt and answer is logged to 4-0_event_llm_log.jsonl in the run folder; temperature is 0.
+# op_event_ingestor_config has its one home in the controller layer (decision_aware).
+_meta: {tag: gemini}
+op_event_llm_backend: gemini
+op_event_llm_model: gemini-3.5-flash-lite
+op_event_llm_usage: 1.0

@@ -1,0 +1,5 @@
+# Threat model: the same events and noise plus misinformation (wrong location, inflated crowd size by spam,
+# contradictory end times).
+_meta: {tag: adversarial}
+op_event_source: scenario
+op_event_scenario_path: ${root}/experiments/streams/db_day_adversarial.json  # same events, misinformation error_spec

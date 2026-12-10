@@ -1,0 +1,4 @@
+# Threat model: the database events reported with noise only (garbled text, duplicated posts), no wrong values.
+_meta: {tag: noise}
+op_event_source: scenario
+op_event_scenario_path: ${root}/experiments/streams/db_day_noise.json        # error_spec: noise only

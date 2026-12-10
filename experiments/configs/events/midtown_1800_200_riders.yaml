@@ -1,0 +1,4 @@
+# The X2 midtown riders (200 pickups at Midtown Center, 18:00-18:20) without the hybrid oracle's
+# event file: for the event-aware runs, whose forecaster learns about the event only from the controller.
+_meta: {tag: midtown, sample: sample5}
+rq_file: 2018-11-12_sample_5_1_event_midtown_1800_20min_seed0.csv

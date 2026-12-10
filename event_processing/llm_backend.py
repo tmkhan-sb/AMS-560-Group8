@@ -21,6 +21,7 @@ import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abs
 import json
 import math
 import re
+import time as _time
 import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional, Set, Union
@@ -197,20 +198,71 @@ def _unpack_batch_extract(out: Any, n: int) -> List[dict]:
 class LocalModelBackend:
     def __init__(self, model: str = DEFAULT_LOCAL_MODEL, endpoint: str = "http://localhost:11434",
                  kind: str = "ollama", think: Optional[bool] = False, timeout: float = 180.0):
-        assert kind in ("ollama", "vllm"), kind
+        assert kind in ("ollama", "vllm", "gemini"), kind
         self.model, self.endpoint, self.kind, self.think = model, endpoint.rstrip("/"), kind, think
         self.timeout = float(timeout) if timeout is not None else 180.0
+        self.headers = {"Content-Type": "application/json"}
+        self.call_count = self.error_count = 0     # requests sent / failed (logged per step by the controller)
+        self.retry_count = 0                       # retries after a rate limit or busy server (429/5xx)
+        self.log_path = None                       # set by the controller: every prompt and response as JSON lines
+        if kind == "gemini":
+            # Gemini's OpenAI-compatible endpoint; the key comes from GEMINI_API_KEY, never from a config.
+            key = _os.environ.get("GEMINI_API_KEY")
+            if not key:
+                raise RuntimeError("set GEMINI_API_KEY in the terminal before running (export GEMINI_API_KEY=...)")
+            self.headers["Authorization"] = f"Bearer {key}"
+            self.think = None
+
+    RETRY_CODES = (429, 500, 502, 503, 504)   # rate limit or a busy server: wait and try again
+    MAX_RETRIES = 5
 
     def _post(self, path: str, payload: dict) -> dict:
-        req = urllib.request.Request(self.endpoint + path, data=json.dumps(payload).encode(),
-                                     headers={"Content-Type": "application/json"}, method="POST")
+        self.call_count += 1
+        for attempt in range(self.MAX_RETRIES + 1):
+            req = urllib.request.Request(self.endpoint + path, data=json.dumps(payload).encode(),
+                                         headers=self.headers, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    out = json.loads(resp.read().decode())
+                self._log(payload, out, None)
+                return out
+            except urllib.error.HTTPError as e:
+                body = e.read().decode()[:300]
+                if e.code in self.RETRY_CODES and attempt < self.MAX_RETRIES:
+                    self.retry_count += 1
+                    self._log(payload, None, f"{e.code} (retry {attempt + 1}): {body}")
+                    _time.sleep(self._wait(e, attempt))
+                    continue
+                self.error_count += 1
+                self._log(payload, None, f"{e.code}: {body}")
+                raise RuntimeError(f"{self.kind} server returned {e.code}: {body}") from e
+            except (urllib.error.URLError, TimeoutError) as e:
+                reason = getattr(e, "reason", e)
+                if attempt < self.MAX_RETRIES and self.kind == "gemini":
+                    self.retry_count += 1
+                    self._log(payload, None, f"{reason} (retry {attempt + 1})")
+                    _time.sleep(self._wait(None, attempt))
+                    continue
+                self.error_count += 1
+                self._log(payload, None, str(reason))
+                raise RuntimeError(f"cannot reach {self.endpoint}: {reason}. Is the model server running?") from e
+
+    @staticmethod
+    def _wait(error, attempt: int) -> float:
+        """Seconds to wait before a retry: the server's Retry-After if it gives one, else 2, 4, 8, 16, 32 s."""
+        after = error.headers.get("Retry-After") if error is not None and error.headers else None
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                return json.loads(resp.read().decode())
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(f"{self.kind} server returned {e.code}: {e.read().decode()[:300]}") from e
-        except urllib.error.URLError as e:
-            raise RuntimeError(f"cannot reach {self.endpoint}: {e.reason}. Is the model server running?") from e
+            return min(60.0, float(after)) if after else 2.0 * 2 ** attempt
+        except ValueError:
+            return 2.0 * 2 ** attempt
+
+    def _log(self, payload: dict, response, error) -> None:
+        """Append one JSON line per request with the prompt and the answer (or the error)."""
+        if self.log_path is None:
+            return
+        with open(self.log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"call": self.call_count, "backend": self.kind, "model": self.model,
+                                "request": payload, "response": response, "error": error}) + "\n")
 
     def _chat(self, system: str, user: str, schema: Optional[dict] = None, max_tokens: int = 512, **_kw) -> str:
         norm_schema, norm_tokens = _normalize_call_args(schema, max_tokens, 512)
@@ -228,7 +280,8 @@ class LocalModelBackend:
             payload["chat_template_kwargs"] = {"enable_thinking": self.think}   # vLLM + Qwen3
         if norm_schema:
             payload["response_format"] = {"type": "json_schema", "json_schema": {"name": "out", "schema": norm_schema}}
-        return self._post("/v1/chat/completions", payload)["choices"][0]["message"]["content"]
+        path = "/chat/completions" if self.kind == "gemini" else "/v1/chat/completions"
+        return self._post(path, payload)["choices"][0]["message"]["content"]
 
     def _call(self, system: str, user: str, schema: Optional[dict] = None, max_tokens: int = 512, **kw):
         norm_schema, norm_tokens = _normalize_call_args(schema, max_tokens, 512)
@@ -359,15 +412,21 @@ class DryRunBackend:
         return "dryrun (regex, no model)"
 
 
+GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+
 def make_backend(kind: str, model: Optional[str] = None, endpoint: Optional[str] = None, **kw):
     if kind == "claude":
         return ClaudeBackend(model or DEFAULT_CLAUDE_MODEL, **kw)
     if kind in ("ollama", "vllm"):
         return LocalModelBackend(model or DEFAULT_LOCAL_MODEL, endpoint or
                                  ("http://localhost:11434" if kind == "ollama" else "http://localhost:8000"), kind=kind, **kw)
+    if kind == "gemini":
+        return LocalModelBackend(model or DEFAULT_GEMINI_MODEL, endpoint or GEMINI_ENDPOINT, kind="gemini", **kw)
     if kind == "dryrun":
         return DryRunBackend()
-    raise ValueError(f"unknown backend {kind!r}; use ollama | vllm | claude | dryrun")
+    raise ValueError(f"unknown backend {kind!r}; use ollama | vllm | claude | gemini | dryrun")
 
 
 # ---------------------------------------------------------------- self-test with a fake local server

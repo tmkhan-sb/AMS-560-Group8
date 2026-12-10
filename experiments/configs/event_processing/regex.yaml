@@ -1,0 +1,4 @@
+# No LLM: the ingestor's regex reader only (baseline, free, deterministic).
+# op_event_ingestor_config (event_processing/file_event_ingestor_config.json, batch_min 15) has its one home
+# in the controller layer policy_configs/event_verification_controller/decision_aware.
+_meta: {tag: regex}

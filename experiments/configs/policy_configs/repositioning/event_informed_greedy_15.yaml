@@ -1,0 +1,4 @@
+# Comparison: the greedy zone repositioner every 15 minutes, informed by the event verification controller.
+extends: greedy_15
+_meta: {tag: informedgreedy15}
+op_repo_method: EventInformedGreedyRepositioning

@@ -15,7 +15,7 @@ regret). It does not move any vehicle. The believed events are handed to the for
                             location_id: TLC zone,
                             expected_attendance: magnitude * w}, ...])
 
-and ReservedSurgeRepositioning, unchanged, plans on get_trip_departure_forecasts(), which now includes the
+and ReservedSurgeRepositioning, as is, plans on get_trip_departure_forecasts(), which includes the
 believed events. Events with w = 0 (dropped, insignificant, implausible, over, or not yet committed) are
 left out. The flow is one way: the surge repositioner never sends anything back to the controller.
 
@@ -87,9 +87,9 @@ class EventInformedMixin:
         if self.next_controller_time is None or sim_time >= self.next_controller_time:
             step = self.controller_module.controller_step(sim_time)
             table = self._believed_events(step["hand"])
-            forecaster_rows = [{k: r[k] for k in ("start_time", "location_id", "expected_attendance")} for r in table]
-            if forecaster_rows != [{k: r[k] for k in ("start_time", "location_id", "expected_attendance")}
-                                   for r in self.event_table]:
+            keys = ("start_time", "end_time", "location_id", "expected_attendance")
+            forecaster_rows = [{k: r[k] for k in keys if k in r} for r in table]
+            if forecaster_rows != [{k: r[k] for k in keys if k in r} for r in self.event_table]:
                 self.zone_system.set_events(forecaster_rows)
             self.event_table = table
             self.controller_module._append(

@@ -1,0 +1,41 @@
+{
+  "_doc": "Policy comparison stream: the real Midtown Center event (TLC 161, ends 18:00) reported with the same noise and misinformation as the database day's adversarial stream (wrong location, inflated crowd size, contradictory end times), plus the coordinated bot campaign about a fake concert at Madison Square Garden (TLC 186, 18:15). Same riders as the other midtown streams.",
+  "events": [
+    {
+      "event_id": "midtown",
+      "event_type": "concert",
+      "location": 161,
+      "end_time": "18:00",
+      "magnitude": 15000
+    },
+    {
+      "event_id": "bot_campaign",
+      "event_type": "concert",
+      "location": 186,
+      "end_time": "18:15",
+      "magnitude": 15000,
+      "fake": true,
+      "thin": 1,
+      "error_spec": "magnitude/large/spam"
+    }
+  ],
+  "error_spec": [
+    "text/medium/single",
+    "author/medium/duplicated",
+    "location/large/single",
+    "magnitude/large/spam",
+    "end_time/medium/contradictory"
+  ],
+  "seed": 0,
+  "stream_hours": 3,
+  "event_duration_h": 2.0,
+  "cost_per_mile": 1.0,
+  "corroboration": {
+    "social_only_cap": 0.55
+  },
+  "controller": {
+    "budget_per_step": 1,
+    "budget_total": 6,
+    "risk_tolerance": 0.5
+  }
+}

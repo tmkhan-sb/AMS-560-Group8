@@ -105,7 +105,7 @@ EVENT_CONTROLLER_PARAMETERS = ["op_weight_on_fc", "op_event_policy", "op_event_b
                                   "op_event_lookahead_slots", "op_event_max_move_minutes",
                                   "op_event_source", "op_event_commit_rule", "op_event_ingest_batch_min",
                                   "op_event_executor", "op_event_pricing_slots", "op_event_pricer",
-                                  "op_event_pricer_slots"]
+                                  "op_event_pricer_slots", "op_event_stream_seed", "op_event_verify_exists"]
 
 METERS_PER_MILE = 1609.344
 
@@ -278,12 +278,23 @@ class EventVerificationController:
         self.error_spec = scenario.get("error_spec")
         # Per-event error override: "error_spec" inside an event entry; absent = the scenario-level one.
         self.event_errors = {str(e["event_id"]): e.get("error_spec", self.error_spec) for e in events}
-        self.seed = int(scenario.get("seed", 0))
+        # Stream seed: the JSON's "seed" plus op_event_stream_seed (set by a seed/ layer); each seed gives a
+        # different report stream for the same events.
+        self.seed = int(scenario.get("seed", 0)) + int(operator_attributes.get("op_event_stream_seed") or 0)
         self.stream_hours = float(scenario.get("stream_hours", 3.0))
+        # "start" (default): every event's reports cover [first step, first step + stream_hours];
+        # "before_end": each event's reports cover the stream_hours before its own end (events of a whole day).
+        self.stream_window = str(scenario.get("stream_window", "start"))
+        if self.stream_window not in ("start", "before_end"):
+            raise ValueError("stream_window must be 'start' or 'before_end'")
         self.duration = pd.Timedelta(hours=float(scenario.get("event_duration_h", 2.0)))
         self.cost_per_mile = float(scenario.get("cost_per_mile", 1.0))
         if not (self.stream_hours > 0 and self.duration > pd.Timedelta(0) and self.cost_per_mile >= 0):
             raise ValueError("stream_hours and event_duration_h must be positive, cost_per_mile nonnegative")
+        # Per-event durations: an event's own "event_duration_h", by its zone;
+        # a believed event at another zone uses the scenario-wide value.
+        self.zone_duration = {int(e["location"]): pd.Timedelta(hours=float(e["event_duration_h"]))
+                              for e in events if e.get("event_duration_h") and not e.get("fake")}
 
         controller = dict(scenario.get("controller", {}))
         for key, option, cast in (("policy", "op_event_policy", str), ("budget_per_step", "op_event_budget_per_step", int),
@@ -328,6 +339,9 @@ class EventVerificationController:
             controller["check_cost"] = float(operator_attributes["op_event_check_cost"])
         if operator_attributes.get("op_event_commit_rule") not in (None, ""):
             controller["commit_rule"] = str(operator_attributes["op_event_commit_rule"])
+        # op_event_verify_exists false: decision_aware never asks whether an event is real (ablation).
+        if operator_attributes.get("op_event_verify_exists") not in (None, ""):
+            controller["verify_exists"] = str(operator_attributes["op_event_verify_exists"]).strip().lower() in ("1", "true", "yes")
         if scenario.get("venue_capacity") and "venue_capacity" not in controller:
             controller["venue_capacity"] = scenario["venue_capacity"]
         slots = self.lookahead_slots if self.optimizer_kind == "lookahead" else 1
@@ -381,7 +395,9 @@ class EventVerificationController:
             usage = float(operator_attributes.get("op_event_llm_usage") or 1.0)
             if not 0 < usage <= 1:
                 raise ValueError("op_event_llm_usage must be in (0, 1]")
-            ing_cfg.extractor = "remote"
+            # Keep the regex reader as the base and let the ingestor layer the LLM on top (HybridExtractor).
+            # Setting extractor to a backend name would make the ingestor build its own client from that name.
+            ing_cfg.extractor = "mock"
         else:
             # No link: never let the ingestor build a default (Claude) client on its own.
             usage = 0.0 if ing_cfg.extractor == "mock" else None
@@ -422,7 +438,12 @@ class EventVerificationController:
         self.decisions_file = out / f"4-{fleetctrl.op_id}_event_decisions.csv"
         self.signals_file = out / f"4-{fleetctrl.op_id}_event_signals.csv"
         self.beliefs_file = out / f"4-{fleetctrl.op_id}_event_beliefs.csv"
+        self.llm_file = out / f"4-{fleetctrl.op_id}_event_llm.csv"
         self.handoff_file = out / f"4-{fleetctrl.op_id}_event_handoff.csv"
+        if self.llm is not None and hasattr(self.llm, "log_path"):
+            # every LLM prompt and response of this run, one JSON line each
+            self.llm.log_path = out / f"4-{fleetctrl.op_id}_event_llm_log.jsonl"
+            self.llm.log_path.write_text("")
 
     @staticmethod
     def _import_event_modules(operator_attributes, dir_names):
@@ -430,19 +451,21 @@ class EventVerificationController:
         if not module_dir.is_dir():
             raise ValueError(f"Event module directory not found: {module_dir}")
         # event_processing holds the generator, ingestor, contracts, llm_backend and run_remote; they import
-        # each other as top-level modules.
+        # each other as top-level modules. scenario_stream_generator writes the reports of the scenario's events
+        # (S = G(E, error_spec, seed)); event_stream_generator is the live storyline generator of run.py --llm-provider.
         if str(module_dir) not in sys.path:
             sys.path.insert(0, str(module_dir))
-        return {name: importlib.import_module(name)
-                for name in ("contracts", "event_stream_generator", "event_ingestor")}
+        modules = {name: importlib.import_module(name) for name in ("contracts", "scenario_stream_generator", "event_ingestor")}
+        modules["event_stream_generator"] = modules.pop("scenario_stream_generator")
+        return modules
 
     @staticmethod
     def _connect_llm(operator_attributes):
         """LLM client for the ingestor, or None (regex extractor).
 
         op_event_llm_backend: colab (default when op_event_llm_url is set: the model-server notebook's
-        OpenAI-compatible URL, run_remote.ColabHTTPBackend) | ollama | vllm | claude (llm_backend.make_backend;
-        the Claude key comes from the ANTHROPIC_API_KEY environment variable, never from a config).
+        OpenAI-compatible URL, run_remote.ColabHTTPBackend) | ollama | vllm | claude | gemini (llm_backend.make_backend;
+        the Claude / Gemini keys come from the ANTHROPIC_API_KEY / GEMINI_API_KEY environment variables, never from a config).
         One extraction call is made before the run starts, so a dead link fails here instead of silently
         falling back to regex."""
         def given(key):
@@ -456,10 +479,10 @@ class EventVerificationController:
             if url is None:
                 raise ValueError("op_event_llm_backend colab needs op_event_llm_url")
             backend = importlib.import_module("run_remote").ColabHTTPBackend(url, model)
-        elif kind in ("ollama", "vllm", "claude"):
+        elif kind in ("ollama", "vllm", "claude", "gemini"):
             backend = importlib.import_module("llm_backend").make_backend(kind, model, url)
         else:
-            raise ValueError("op_event_llm_backend must be colab, ollama, vllm or claude")
+            raise ValueError("op_event_llm_backend must be colab, ollama, vllm, claude or gemini")
         try:
             out = backend.extract("Concert at Madison Square Garden ends around 22:30, crowd of 15,000.",
                                   ["Madison Square Garden"])
@@ -471,15 +494,20 @@ class EventVerificationController:
 
     def _llm_counts(self):
         if self.llm is None:
-            return dict(llm_calls=0, llm_errors=0, llm_memo_hits=0, llm_failed=0)
+            return dict(llm_calls=0, llm_errors=0, llm_memo_hits=0, llm_failed=0, llm_retries=0)
         return dict(llm_calls=getattr(self.llm, "call_count", 0), llm_errors=getattr(self.llm, "error_count", 0),
+                    llm_retries=getattr(self.llm, "retry_count", 0),
                     llm_memo_hits=getattr(self.llm, "memo_hits", 0),
                     llm_failed=int(self.ingestor.stats.get("llm_failed", 0)))
 
     # --------------------------------------------------------------- demand
     def _event_table(self, values):
-        return [{"start_time": pd.Timestamp(values["end_time"]) - self.duration,
-                 "location_id": int(values["location"]), "expected_attendance": float(values["magnitude"])}]
+        end, zone = pd.Timestamp(values["end_time"]), int(values["location"])
+        row = {"start_time": end - getattr(self, "zone_duration", {}).get(zone, self.duration),
+               "location_id": zone, "expected_attendance": float(values["magnitude"])}
+        if zone in getattr(self, "zone_duration", {}):
+            row["end_time"] = end      # the forecaster then keys the event on its end, whatever the duration
+        return [row]
 
     def _demand(self, events, state, slots=None):
         """Baseline forecast plus weight * uplift of each event, per FleetPy zone (the weight is
@@ -572,7 +600,13 @@ class EventVerificationController:
     def _generate_reports(self, now):
         reports, end = [], now + pd.Timedelta(hours=self.stream_hours)
         for k, ev in enumerate(self.true_events + getattr(self, "fake_events", [])):
-            stream = self.generator.generate(ev, now, end, self.event_errors.get(ev.event_id), seed=self.seed + 1000 * k)
+            t0, t1 = now, end
+            if getattr(self, "stream_window", "start") == "before_end":
+                t1 = pd.Timestamp(ev.end_time)
+                t0 = max(now, t1 - pd.Timedelta(hours=self.stream_hours))
+                if t1 <= t0:
+                    continue
+            stream = self.generator.generate(ev, t0, t1, self.event_errors.get(ev.event_id), seed=self.seed + 1000 * k)
             if ev in getattr(self, "fake_events", []):
                 # a rumour spreads on social media only: no news or official feed backs it
                 # and thinly: keep every fake_thin-th post (4 -> P(exists) about 0.7, like a real phantom)
@@ -700,6 +734,11 @@ class EventVerificationController:
                      ["sim_time", "event_id", "status", "exists", "location", "end_time", "magnitude", "missing",
                       "stake_location", "stake_end_time", "stake_magnitude", "stake_exists", "commit", "commit_weight",
                       "expected_regret", "screen", "n_reports", "sources"])
+        if self.llm is not None:
+            # cumulative LLM use: calls, failures and retries so far
+            self._append(self.llm_file, [dict(sim_time=sim_time, backend=self.llm.describe() if hasattr(self.llm, "describe")
+                                              else type(self.llm).__name__, **self._llm_counts())],
+                         ["sim_time", "backend", "llm_calls", "llm_errors", "llm_memo_hits", "llm_failed", "llm_retries"])
         return dict(plan=plan, signals=signals, log=log, hand=hand, desired=desired, idle=idle, arrivals=arrivals,
                     travel=travel, positions=positions, state=state, step_spend=step_spend, n_new=n_new,
                     horizon=horizon, end=end)

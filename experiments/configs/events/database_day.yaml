@@ -1,0 +1,8 @@
+# Riders of the events selected from the team's database (event_processing/database_truth.py):
+# 4 events, one per zone, ending 12:00-14:15 on 2018-11-12, with the team's taxi-share rule
+# (50% of attendees x 5% sample, leaving over the hour after each event's own end):
+#   python experiments/tools/add_event_riders.py --event experiments/streams/db_day_noise.json \
+#       --base 2018-11-12_sample_5_1.csv --event-scale 0.05 --taxi-share 0.5 --out-suffix db_day
+# 1,275 riders. The same file for every stream layer: only the information changes, not the demand.
+_meta: {tag: dbday, sample: sample5}
+rq_file: 2018-11-12_sample_5_1_db_day.csv

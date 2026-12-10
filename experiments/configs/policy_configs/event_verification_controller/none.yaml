@@ -1,0 +1,13 @@
+# Event verification controller settings (op_event_* only). Used by the repositioning methods that run the
+# controller: EventInformedSurgeRepositioning (the integrated architecture: the controller informs the surge
+# repositioner through the forecaster) and EventAwareRepositioning (comparison: the controller moves taxis).
+# Which events and reports it sees comes from the stream/ layer (op_event_scenario_path).
+_meta: {tag: noverify}
+op_event_policy: none                  # never verify: plan on the reports alone
+op_event_commit_rule: regret          # commitment w in {0, 1/4, 1/2, 1} by minimum expected regret
+op_event_pricer: optimizer_rt         # regret priced with OptimizerRT (OptimizerRT.py)
+op_event_pricer_slots: all            # price every 15-min slot the event adds riders to ("peak": busiest slot only)
+op_event_check_cost: 6.25             # $ per verification (about 15 min of a dispatcher at $25/h)
+op_event_timestep: 900                # controller step (s); the surge repositioner keeps its own op_repo_timestep
+op_event_module_dir: ${root}/event_processing
+op_event_ingestor_config: ${root}/event_processing/file_event_ingestor_config.json

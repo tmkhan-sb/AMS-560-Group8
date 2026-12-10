@@ -1,0 +1,67 @@
+{
+  "_doc": "Events from the team's database (event_processing/database_truth.py); noise only: garbled text and duplicated posts, no wrong values.",
+  "source": "database/messages_ground_truth.csv",
+  "selection": {
+    "one_per_zone": true,
+    "n_largest": 4,
+    "max_magnitude": 20000,
+    "min_magnitude": 0,
+    "date": "2018-11-12",
+    "offset_h": 0.0
+  },
+  "events": [
+    {
+      "event_id": "EVT_00605",
+      "event_type": "chamber gala",
+      "venue_name": "Lincoln Center",
+      "location": 142,
+      "end_time": "2018-11-12 12:00",
+      "magnitude": 5500,
+      "event_duration_h": 2.0
+    },
+    {
+      "event_id": "EVT_01562",
+      "event_type": "live concert",
+      "venue_name": "Radio City Music Hall",
+      "location": 161,
+      "end_time": "2018-11-12 12:15",
+      "magnitude": 6000,
+      "event_duration_h": 3.0
+    },
+    {
+      "event_id": "EVT_00729",
+      "event_type": "tech expo",
+      "venue_name": "Javits Center",
+      "location": 246,
+      "end_time": "2018-11-12 13:00",
+      "magnitude": 20000,
+      "event_duration_h": 2.0
+    },
+    {
+      "event_id": "EVT_00425",
+      "event_type": "basketball game",
+      "venue_name": "Madison Square Garden",
+      "location": 186,
+      "end_time": "2018-11-12 14:15",
+      "magnitude": 20000,
+      "event_duration_h": 2.5
+    }
+  ],
+  "seed": 0,
+  "stream_hours": 3.0,
+  "stream_window": "before_end",
+  "event_duration_h": 2.0,
+  "cost_per_mile": 1.0,
+  "corroboration": {
+    "social_only_cap": 0.55
+  },
+  "controller": {
+    "budget_per_step": 1,
+    "budget_total": 6,
+    "risk_tolerance": 0.5
+  },
+  "error_spec": [
+    "text/medium/single",
+    "author/medium/duplicated"
+  ]
+}

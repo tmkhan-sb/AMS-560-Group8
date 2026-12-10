@@ -1,0 +1,11 @@
+# Evaluation settings for experiments/tools/compare.py on the midtown event test (scenarios event_share50_*).
+# Read by the comparison script only; never passed to FleetPy.
+_meta:
+  tag: midtown
+  warmup_end: "15:00"              # simulation starts at 15:00 (base_1500_2100): every request counts
+  event_window: ["18:00", "19:00"] # the event ends at 18:00 and its riders leave within the hour
+  event_zones: [161]               # Midtown Center
+  baseline:                        # each controller-informed method against the same method without event info
+    event_informed_surge_5: surge_reservation_5
+    event_informed_surge_15: surge_reservation_15
+    event_informed_greedy_15: greedy_15

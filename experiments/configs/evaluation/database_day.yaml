@@ -1,0 +1,8 @@
+# Evaluation settings for experiments/tools/compare.py. Read by the comparison script only;
+# never passed to FleetPy.
+_meta:
+  tag: dbday
+  warmup_end: "08:00"            # requests before this are excluded (00:00-08:00 warm-up)
+  event_window: ["11:00", "16:00"] # requests around the events: ends 12:00-14:15, riders leave within 1 h
+  event_zones: [142, 161, 246, 186] # TLC zones of the selected events (db_day)
+  baseline: surge_reservation_5   # repositioning tag of the no-information baseline

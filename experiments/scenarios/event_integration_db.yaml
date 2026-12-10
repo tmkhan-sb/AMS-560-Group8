@@ -1,0 +1,26 @@
+# The full system against the no-information baseline on the team's database events.
+# event database -> generator (noise or adversarial error_spec) -> ingestor (regex or Gemini)
+# -> verification controller -> forecaster -> Surge Reservation -> FleetPy.
+# Forecaster: xgboost_event with the team's taxi-share rule (share50), the same rule as the injected riders.
+# Repeated seeds: add seed/stream1 and seed/stream2 to the seed list.
+#   python experiments/run.py experiments/scenarios/event_integration_db.yaml --only regex
+#   python experiments/run.py experiments/scenarios/event_integration_db.yaml --only gemini
+#   python experiments/tools/compare.py event_integration_db
+study: event_integration_db
+evaluation: evaluation/database_day
+layers:
+  - base
+  - demand/monday_2018-11-12
+  - fleet/fleet200_uniform
+  - policy_configs/forecaster/xgboost_event_share50
+  - policy_configs/event_verification_controller/decision_aware
+  - events/database_day
+vary:
+  repositioning:
+    - policy_configs/repositioning/surge_reservation_5        # baseline: no event information
+    - policy_configs/repositioning/event_informed_surge_5     # the full system
+  stream: [stream/noise_only, stream/adversarial]
+  event_processing: [event_processing/regex, event_processing/llm_gemini]
+  seed: [seed/stream0]
+name: "{stream}_{event_processing}_{repositioning}_seed{seed}"
+execution: execution/sequential

@@ -1,0 +1,7 @@
+# Comparison variant: the controller moves taxis itself (OptimizerRT plan, every 15 minutes),
+# without the surge repositioner.
+_meta: {tag: eventaware15}
+op_repo_method: EventAwareRepositioning
+op_repo_timestep: 900
+op_repo_horizons: [0, 900]
+op_repo_lock: false

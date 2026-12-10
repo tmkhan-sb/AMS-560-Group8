@@ -187,6 +187,109 @@ python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only 
 python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only adversarial_informed5_share50   # controller + fake event
 ```
 
+Baselines and the LLM, same event and data:
+
+```bash
+python experiments/run.py experiments/scenarios/event_share50_greedy.yaml    # greedy_15, without and with the controller
+python experiments/run.py experiments/scenarios/event_share50_surge15.yaml   # surge_reservation_15, without and with the controller
+export GEMINI_API_KEY=<key>                                                   # never in a file
+python experiments/run.py experiments/scenarios/event_share50_llm.yaml       # the 6 controller runs with Gemini reading the posts
+```
+
+Results table (served event riders and other riders, waits in zone 161 from 18:00 to 19:00, verifications, fake
+event accepted or rejected, and each informed run minus the same repositioner without event info). The quick, greedy
+and surge15 scenarios share the study `event_share50_quick`, so one command covers all their runs:
+
+```bash
+python experiments/tools/compare.py event_share50_quick   # writes results/event_share50_quick/comparison.csv
+python experiments/tools/compare.py event_share50_llm     # the Gemini runs
+```
+
+The settings are in `evaluation/midtown_share50.yaml`. The reported midtown numbers (event riders served: 27.2% no
+event info, 54.0% controller, 54.3% full info, 51.7% controller with the fake event) are the
+`event_riders_served_%` column.
+
+`event_processing/llm_gemini.yaml` sets `op_event_llm_backend: gemini` (new in `llm_backend.make_backend`: Gemini's
+OpenAI-compatible endpoint, key from `GEMINI_API_KEY`). Only runs with the controller read posts, so only those are repeated with the LLM.
+
+### Verification policy comparison (which facts to check)
+
+Compares how the controller chooses what to verify, on the midtown event with misleading reports: the real event's
+posts carry the database day's misinformation (wrong location, inflated crowd size, contradictory end times) and a
+fake Madison Square Garden campaign is added (`stream/midtown_hard`). Surge Reservation every 5 minutes, informed by
+the controller; every policy has the same budget (1 check per step, 6 in all) at $6.25 per check. Seeds change the
+posts only; the riders are the same as in the midtown test.
+
+| Policy layer (`policy_configs/event_verification_controller/`) | Tag | What it verifies |
+|---|---|---|
+| `none` | noverify | nothing: plans on the posts alone |
+| `generic` | generic | facts in a fixed rotation |
+| `confidence` | confidence | the least certain fact |
+| `decision_aware` | decision_aware | a fact or the event's existence, when the check is worth its cost |
+| `decision_aware_noexists` | noexists | decision_aware without existence checks (`op_event_verify_exists: false`) |
+
+```bash
+python experiments/run.py experiments/scenarios/event_policy_references.yaml    # no event info and full info (2 short runs)
+python experiments/run.py experiments/scenarios/event_policy_comparison.yaml    # 5 policies x seeds 0-9 (about 25-45 min each)
+python experiments/run.py experiments/scenarios/event_policy_comparison.yaml --only _seed0   # one seed
+python experiments/tools/compare.py event_policy_comparison                    # per run -> results/event_policy_comparison/comparison.csv
+python experiments/tools/policy_table.py                                        # mean and SE over seeds, gain over noverify
+                                                                                # with a paired t-test, share of the full-info gain
+```
+
+Reported: seeds 0 and 1. More seeds: add `--only _seed2` etc.; `policy_table.py` uses every finished seed.
+
+### Steps C, D and E: what was built (database events, LLM layers, comparison)
+
+**C. Database truth.** `event_processing/database_truth.py` reads the `true` rows of
+`database/messages_ground_truth.csv`, keeps one row per event, and selects one event per TLC zone (its largest,
+so nothing overlaps at one place; venues sharing a zone count as one), at most 20,000 people, then the 4 largest
+(known problem 1). Times go onto 2018-11-12 with an optional `--offset-h` (problem 2), and each event keeps its
+own `event_duration_h` (problem 3). It writes `experiments/streams/db_day_noise.json` and
+`db_day_adversarial.json` (same events, they differ only in `error_spec`) and `data/events/db_day/true_event.csv`.
+The database's messages are not replayed; the generator writes the posts.
+The controller's generator is `event_processing/scenario_stream_generator.py` (S = G(E, error_spec, seed) for the
+events of a stream JSON); `event_processing/event_stream_generator.py` is the live storyline generator used by
+`run.py --llm-provider gemini`.
+
+| Event | Zone | Venue | Ends | Length | People |
+|---|---|---|---|---|---|
+| EVT_00605 | 142 | Lincoln Center | 12:00 | 2.0 h | 5,500 |
+| EVT_01562 | 161 | Radio City Music Hall | 12:15 | 3.0 h | 6,000 |
+| EVT_00729 | 246 | Javits Center | 13:00 | 2.0 h | 20,000 |
+| EVT_00425 | 186 | Madison Square Garden | 14:15 | 2.5 h | 20,000 |
+
+- Noise only: `text/medium/single`, `author/medium/duplicated` (garbled text, duplicated posts).
+- Adversarial: the same noise plus `location/large/single`, `magnitude/large/spam`, `end_time/medium/contradictory`.
+- Each event's posts cover the 3 hours before its own end (`"stream_window": "before_end"` in the JSON).
+- Per-event durations: the controller uses each event's own length by zone and hands the end time to the
+  forecaster, so the taxi-share rule is keyed on the true end.
+- Riders: `add_event_riders.py --event experiments/streams/db_day_noise.json --base 2018-11-12_sample_5_1.csv
+  --event-scale 0.05 --taxi-share 0.5 --out-suffix db_day` gives 1,275 riders (`events/database_day`).
+- Layers: `stream/noise_only`, `stream/adversarial`, `events/database_day`.
+
+**D. LLM layers.** `event_processing/regex` (no LLM) and `event_processing/llm_gemini` (Gemini on top of the
+regex reader; key from `export GEMINI_API_KEY=...`, never a file). `op_event_ingestor_config` keeps its one home
+in the controller layer. Every prompt and answer is written to `4-0_event_llm_log.jsonl` in the run folder, with
+counts in `4-0_event_llm.csv`; temperature is 0. Repeated seeds: `seed/stream0`, `stream1`, `stream2`
+(`op_event_stream_seed`, new report streams for the same events).
+
+**E. Scenario and comparison.** `experiments/scenarios/event_integration_db.yaml` is the README scenario with the
+database layers: [surge_reservation_5, event_informed_surge_5] x [noise_only, adversarial] x [regex, llm_gemini],
+full day. The forecaster is `xgboost_event_share50` (the same taxi-share rule as the injected riders).
+`evaluation/database_day` holds the warm-up (00:00-08:00 excluded), the event window and zones, and the
+baseline. `experiments/tools/compare.py event_integration_db` writes `results/event_integration_db/comparison.csv`:
+served riders, event riders, event-zone requests and wait times, empty repositioning km, verification spend,
+misinformation accepted or rejected, and LLM calls, each against the baseline.
+
+```bash
+python event_processing/database_truth.py          # only to rebuild the streams (already included)
+python experiments/run.py experiments/scenarios/event_integration_db.yaml --only regex
+export GEMINI_API_KEY=...
+python experiments/run.py experiments/scenarios/event_integration_db.yaml --only gemini
+python experiments/tools/compare.py event_integration_db
+```
+
 ### A. Forecaster: drop the hybrid, use `XGBoostDemandForecast`
 
 `XGBoostGaussianEventForecast` (the hybrid) gets its event demand from the **true** event riders plus noise.

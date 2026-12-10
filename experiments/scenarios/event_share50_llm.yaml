@@ -1,0 +1,22 @@
+# The midtown test with Gemini reading the posts instead of regex (export GEMINI_API_KEY first).
+# Only the controller runs read posts, so only those are repeated; compare with results/event_share50_quick/.
+study: event_share50_llm
+layers:
+  - base_1500_2100
+  - demand/monday_2018-11-12
+  - fleet/fleet200_uniform
+  - policy_configs/event_verification_controller/decision_aware
+  - events/midtown_1800_share50
+  - event_processing/llm_gemini
+  - policy_configs/forecaster/xgboost_event_share50
+vary:
+  repositioning:
+    - policy_configs/repositioning/event_informed_surge_5
+    - policy_configs/repositioning/event_informed_surge_15
+    - policy_configs/repositioning/event_informed_greedy_15
+  stream:
+    - stream/midtown_accept
+    - stream/midtown_adversarial
+name: "{stream}_{repositioning}_gemini"
+evaluation: evaluation/midtown_share50
+execution: execution/sequential
