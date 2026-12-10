@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FleetPy simulator subcomponents</title>
+<meta name="claude:search" content="Block diagrams of the FleetPy ride-hailing simulator as adapted for a Manhattan fleet repositioning study. Shows the simulator's subcomponents (demand, routing, vehicles, broker, dispatch, repositioning, forecast, zone system, evaluation), the order of one 30-second simulation step, and a card per subcomponent with its inputs, outputs, source file and settings. Reads like a system architecture sheet in soft pastel boxes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical architecture sheet for a research group; calm, exact, no decoration.
+   IDEA: a sibling page to the team's system diagram, same pastel box language, one level deeper.
+   PICTURE: the simulator drawn as one container with its blocks and labelled data paths.
+   COLOUR and TYPE: the team diagram's palette (beige harness, lilac decision, green, amber); Inter.
+   LAYOUT: main diagram first, then the step loop, then one input/output card per subcomponent. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#16171a);--ink:light-dark(#2b2a27,#e9e7e2);--mute:light-dark(#6b675f,#a8a49b);
+--line:light-dark(#8a877f,#8f8c85);--card:light-dark(#ffffff,#202125);
+--bF:light-dark(#f2efe9,#2a2926);--bS:light-dark(#9a958a,#6d695f);--bT:light-dark(#3a3833,#e6e2d9);
+--pF:light-dark(#eeedfc,#25233d);--pS:light-dark(#8b84de,#7c74d0);--pT:light-dark(#3b3196,#c4bfff);
+--gF:light-dark(#e4f4ec,#1b2e26);--gS:light-dark(#5aa784,#4f9677);--gT:light-dark(#12573e,#9fdcc0);
+--oF:light-dark(#faeddb,#33281b);--oS:light-dark(#b9874a,#a97b43);--oT:light-dark(#7a4a0c,#f0c58e);
+--red:light-dark(#d4572f,#ef8b68)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px);max-width:1300px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,42px);line-height:1.08;font-weight:600;margin:0 0 12px;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:24px;line-height:1.2;font-weight:600;margin:0 0 8px}
+p{max-width:70ch;margin:0 0 14px}.lede{color:var(--mute);font-size:17px}
+figure{margin:24px 0 0}figcaption{color:var(--mute);font-size:14px;max-width:80ch;margin-top:10px}
+svg.d{width:100%;min-width:980px;height:auto;display:block;font-family:Inter,system-ui,sans-serif}
+.d text{fill:var(--ink)}.d .t{font-size:15px;font-weight:600}.d .s{font-size:12px;fill:var(--mute)}
+.d .lab{font-size:12px;fill:var(--mute)}.d .ar{stroke:var(--line);stroke-width:1.5;fill:none}
+.d .w{fill:var(--card);stroke:var(--bS);stroke-width:1}
+.d .b{fill:var(--bF);stroke:var(--bS)}.d .b .t,.d text.bt{fill:var(--bT)}
+.d .p{fill:var(--pF);stroke:var(--pS)}.d text.pt{fill:var(--pT)}.d text.ps{fill:var(--pT);opacity:.85}
+.d .off{fill:none;stroke:var(--bS);stroke-dasharray:5 4}
+.d .ext{fill:var(--pF);stroke:var(--pS);stroke-dasharray:5 4}
+.d .arrhead{fill:var(--line)}
+.d .evp{fill:var(--oF);stroke:var(--oS)}.d text.ot{fill:var(--oT)}.d text.os{fill:var(--oT);opacity:.85}
+.d .redl{stroke:var(--red);stroke-width:1.8;fill:none}.d text.rlab{fill:var(--red);font-size:12px;font-weight:500}
+.legend{display:flex;flex-wrap:wrap;gap:8px 24px;font-size:14px;color:var(--mute);margin-top:14px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.sw{width:16px;height:16px;border-radius:4px;border:1px solid var(--bS);display:inline-block}
+.sw.p{background:var(--pF);border-color:var(--pS)}.sw.w{background:var(--card)}.sw.b{background:var(--bF)}
+.sw.off{border-style:dashed;background:none}
+.scroll{overflow-x:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),1fr));gap:18px;margin-top:22px}
+.c{border:1px solid var(--bS);border-radius:14px;padding:18px 20px;background:var(--card)}
+.c.p{background:var(--pF);border-color:var(--pS)}
+.c h3{margin:0;font-size:18px;font-weight:600}.c.p h3{color:var(--pT)}
+.c .f{font-size:13px;color:var(--mute);margin:2px 0 12px;overflow-wrap:anywhere}
+.io{display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,.8fr) 28px minmax(0,1fr);align-items:center;gap:6px;margin-bottom:12px}
+.io ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.io li{font-size:13px;line-height:1.35;overflow-wrap:anywhere;background:var(--bF);border:1px solid var(--bS);border-radius:8px;padding:6px 9px}
+.io .core{border:1.5px solid var(--ink);border-radius:10px;padding:10px;text-align:center;font-weight:600;font-size:14px;align-self:stretch;display:flex;align-items:center;justify-content:center}
+.c.p .io .core{border-color:var(--pS);color:var(--pT)}
+.io .arw{text-align:center;color:var(--line);font-size:18px}
+.io .h{font-size:12px;color:var(--mute);margin-bottom:4px}
+dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;font-size:14px}
+dt{color:var(--mute)}dd{margin:0}code{font-size:13px;overflow-wrap:anywhere;background:var(--bF);padding:1px 5px;border-radius:4px}
+.note{font-size:14px;margin:10px 0 0;color:var(--ink)}
+@media(max-width:600px){.io{grid-template-columns:minmax(0,1fr)}.io .arw{transform:rotate(90deg)}}
+</style>
+</head>
+<body>
+<main>
+<section class="band">
+<h1>Inside the FleetPy simulator</h1>
+<p class="lede">The "FleetPy simulator" box in the system diagram is ten cooperating blocks. Our own code lives in two slots of the operator. The forecast slot holds the XGBoost forecaster. The repositioning slot holds the surge (or greedy) repositioner and, in event-informed runs, the event verification controller, which now runs inside FleetPy. The rest is stock FleetPy, held fixed so the experiments measure forecasting, verification and repositioning alone.</p>
+
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1300 790" role="img" aria-label="Block diagram of the FleetPy simulator. A scenario loader builds every block. Demand sends requests through the broker to the fleet-control operator, which returns offers. Inside the operator, dispatch inserts requests into vehicle plans; the repositioning slot holds the planner and an event controller that reads beliefs from the external event processor, sends verify queries back, and passes accepted events to the forecast slot, whose zone demand the planner uses to add repositioning targets. The routing engine moves vehicles and supplies travel times. Output records feed the standard evaluation.">
+<defs><marker id="rh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path style="fill:var(--red)" d="M0,0 L10,5 L0,10 z"/></marker><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrhead" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+
+<!-- simulator container -->
+<rect class="b" x="16" y="16" width="1090" height="704" rx="18"/>
+<text class="t bt" x="40" y="50" style="font-size:18px">FleetPy simulator</text>
+<text class="s" x="40" y="72">ImmediateDecisionsSimulation · 30 s steps · 0–24 h, then drain</text>
+
+<!-- loader -->
+<rect class="w" x="40" y="96" width="1044" height="56" rx="12"/>
+<text class="t" x="562" y="120" text-anchor="middle">Scenario loader</text>
+<text class="s" x="562" y="140" text-anchor="middle">scenario YAML + initial fleet state → module registry (init_modules) builds every block</text>
+<path class="ar" d="M170 152 V218" marker-end="url(#ah)" stroke-dasharray="4 4"/>
+<path class="ar" d="M470 152 V218" marker-end="url(#ah)" stroke-dasharray="4 4"/>
+<path class="ar" d="M862 152 V178" marker-end="url(#ah)" stroke-dasharray="4 4"/>
+<text class="lab" x="178" y="190">builds</text>
+
+<!-- world column -->
+<rect class="w" x="40" y="220" width="260" height="96" rx="12"/>
+<text class="t" x="170" y="260" text-anchor="middle">Demand</text>
+<text class="s" x="170" y="282" text-anchor="middle">Manhattan_2018 · BasicRequest</text>
+
+<rect class="w" x="40" y="360" width="260" height="96" rx="12"/>
+<text class="t" x="170" y="400" text-anchor="middle">Routing engine</text>
+<text class="s" x="170" y="422" text-anchor="middle">NetworkTTMatrix + hourly factor</text>
+
+<rect class="w" x="40" y="500" width="260" height="96" rx="12"/>
+<text class="t" x="170" y="540" text-anchor="middle">Vehicles</text>
+<text class="s" x="170" y="562" text-anchor="middle">200 single-seat · route legs</text>
+
+<!-- broker -->
+<rect class="w" x="380" y="220" width="180" height="96" rx="12"/>
+<text class="t" x="470" y="260" text-anchor="middle">Broker</text>
+<text class="s" x="470" y="282" text-anchor="middle">1 operator · offers</text>
+
+<!-- operator container -->
+<rect class="w" x="640" y="180" width="444" height="420" rx="16"/>
+<text class="t" x="660" y="208">Operator: fleet control</text>
+<text class="s" x="660" y="228">PoolingIRSOnly · pricing, sizing, charging off</text>
+
+<rect class="w" x="660" y="244" width="180" height="84" rx="10"/>
+<text class="t" x="750" y="280" text-anchor="middle">Dispatch</text>
+<text class="s" x="750" y="300" text-anchor="middle">insertion heuristic</text>
+
+<rect class="w" x="890" y="244" width="174" height="84" rx="10"/>
+<text class="t" x="977" y="280" text-anchor="middle">Vehicle plans</text>
+<text class="s" x="977" y="300" text-anchor="middle">stops, time windows</text>
+
+<rect class="p" x="660" y="372" width="180" height="84" rx="10"/>
+<text class="t pt" x="750" y="406" text-anchor="middle">Forecast slot</text>
+<text class="s ps" x="750" y="426" text-anchor="middle">op_fc_type · 15-min bins</text>
+
+<rect class="p" x="890" y="372" width="174" height="212" rx="10"/>
+<text class="t pt" x="977" y="406" text-anchor="middle">Repositioning slot</text>
+<text class="s ps" x="977" y="426" text-anchor="middle">op_repo_method</text>
+<text class="s ps" x="977" y="444" text-anchor="middle">surge or greedy planner</text>
+<rect class="w" x="904" y="470" width="146" height="100" rx="8"/>
+<text class="t" x="977" y="502" text-anchor="middle" style="font-size:14px">Event controller</text>
+<text class="s" x="977" y="522" text-anchor="middle">verify, accept, drop</text>
+<text class="s" x="977" y="540" text-anchor="middle">every 900 s</text>
+
+<rect class="w" x="660" y="500" width="180" height="84" rx="10"/>
+<text class="t" x="750" y="536" text-anchor="middle">Zone system</text>
+<text class="s" x="750" y="556" text-anchor="middle">63 taxi zones ↔ nodes</text>
+
+<path class="ar" d="M904 500 H866 V444 H842" marker-end="url(#ah)"/><text class="lab" x="862" y="482" text-anchor="end">events</text>
+
+<!-- operator internal arrows -->
+<path class="ar" d="M840 286 H888" marker-end="url(#ah)"/><text class="lab" x="864" y="278" text-anchor="middle">inserts</text>
+<path class="ar" d="M840 414 H888" marker-end="url(#ah)"/><text class="lab" x="864" y="406" text-anchor="middle">demand</text>
+<path class="ar" d="M977 372 V330" marker-end="url(#ah)"/><text class="lab" x="985" y="356">repo targets</text>
+<path class="ar" d="M750 500 V458" marker-end="url(#ah)"/><text class="lab" x="758" y="484">zones</text>
+
+<!-- request / offer -->
+<path class="ar" d="M300 255 H378" marker-end="url(#ah)"/><text class="lab" x="339" y="247" text-anchor="middle">request</text>
+<path class="ar" d="M380 285 H302" marker-end="url(#ah)"/><text class="lab" x="341" y="303" text-anchor="middle">offer</text>
+<path class="ar" d="M560 270 H658" marker-end="url(#ah)"/><text class="lab" x="600" y="262" text-anchor="middle">request</text>
+<path class="ar" d="M660 300 H562" marker-end="url(#ah)"/><text class="lab" x="600" y="318" text-anchor="middle">offer / reject</text>
+
+<!-- routing -->
+<path class="ar" d="M300 408 H638" marker-end="url(#ah)"/><text class="lab" x="470" y="400" text-anchor="middle">travel times</text>
+<path class="ar" d="M170 456 V498" marker-end="url(#ah)"/><text class="lab" x="178" y="482">moves along routes</text>
+
+<!-- plans / status -->
+<path class="ar" d="M640 532 H302" marker-end="url(#ah)"/><text class="lab" x="470" y="524" text-anchor="middle">assigned plans</text>
+<path class="ar" d="M300 566 H638" marker-end="url(#ah)"/><text class="lab" x="470" y="584" text-anchor="middle">position, boarding, done</text>
+
+<!-- outputs -->
+<rect class="w" x="40" y="636" width="520" height="64" rx="12"/>
+<text class="t" x="300" y="662" text-anchor="middle">Output records</text>
+<text class="s" x="300" y="682" text-anchor="middle">user stats · vehicle trajectories · operator stats</text>
+<rect class="w" x="640" y="636" width="444" height="64" rx="12"/>
+<text class="t" x="862" y="662" text-anchor="middle">Standard evaluation</text>
+<text class="s" x="862" y="682" text-anchor="middle">service, distance, cost metrics</text>
+<path class="ar" d="M170 596 V634" marker-end="url(#ah)"/><text class="lab" x="178" y="620">writes</text>
+<path class="ar" d="M560 668 H638" marker-end="url(#ah)"/><text class="lab" x="600" y="660" text-anchor="middle">reads</text>
+
+<!-- outside the simulator -->
+<rect class="evp" x="1160" y="470" width="130" height="100" rx="12"/>
+<text class="t ot" x="1225" y="504" text-anchor="middle">Event</text>
+<text class="t ot" x="1225" y="523" text-anchor="middle">processing</text>
+<text class="s os" x="1225" y="544" text-anchor="middle">ingestor</text>
+<path class="ar" d="M1160 500 H1052" marker-end="url(#ah)"/><text class="lab" x="1112" y="492">beliefs</text>
+<path class="redl" d="M1050 540 H1158" marker-end="url(#rh)"/><text class="rlab" x="1112" y="558">verify</text>
+<rect class="ext" x="1160" y="636" width="130" height="64" rx="12"/>
+<text class="t pt" x="1225" y="664" text-anchor="middle">Metrics vs</text>
+<text class="t pt" x="1225" y="684" text-anchor="middle">baseline</text>
+<path class="ar" d="M1084 668 H1158" marker-end="url(#ah)"/>
+</svg>
+</div>
+<div class="legend">
+<span><i class="sw b"></i>Simulator boundary</span>
+<span><i class="sw w"></i>Stock FleetPy, held fixed</span>
+<span><i class="sw p"></i>Our plug-in slot (own block in the system diagram)</span>
+<span><i class="sw off"></i>Present but switched off</span>
+</div>
+<figcaption>Requests enter on the left, decisions are made on the right, and vehicles close the loop. The forecast slot is the system diagram's "XGBoost forecaster" and the repositioning slot is its "Surge repositioner": both run inside the operator, on its timer, against the same vehicle plans that dispatch writes. In event-informed runs the repositioning slot also steps the event controller every 900 s: it reads beliefs from the event processor, sends verify queries back, and hands the events it accepts (attendance × commitment weight) to the forecaster through <code>set_events</code>. The repositioner then plans on that forecast; the controller itself moves no vehicle.</figcaption>
+</figure>
+</section>
+
+<section class="band">
+<h2>One 30-second step</h2>
+<p>Every block above is driven from one loop in <code>ImmediateDecisionsSimulation.step()</code>. Order matters: vehicles move before new requests arrive, and repositioning runs last, after dispatch has taken its share of the fleet.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1220 250" role="img" aria-label="One simulation step in six stages: move fleet, update network, release requests, offer and decide, check cancellations, operator trigger with repositioning, then record stats and advance 30 seconds.">
+<defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrhead" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<g id="steps"></g>
+<path class="ar" d="M1110 136 V196 H110 V138" marker-end="url(#ah2)"/>
+<text class="lab" x="610" y="218" text-anchor="middle">record stats, then t + 30 s</text>
+</svg>
+</div>
+<figcaption>Stage six is the only place our modules run. Repositioning fires when the step lands on its interval (every 300 s for the reservation policies, 900 s for greedy), not every step. In event-informed runs the event controller steps first, every 900 s.</figcaption>
+</figure>
+</section>
+
+<section class="band">
+<h2>Each subcomponent, in and out</h2>
+<p>One card per block: what feeds it, what it hands on, where it lives in <code>src/</code>, and how our surge-comparison scenarios set it.</p>
+<div class="cards" id="cards"></div>
+</section>
+</main>
+
+<script>
+{
+const steps=[
+ ["Move fleet","vehicles advance;","board and alight",0],
+ ["Update network","hourly travel-time","factor applied",0],
+ ["Release requests","new and undecided","travelers",0],
+ ["Offer and decide","broker → insertion","→ accept or reject",0],
+ ["Cancellations","drop requests past","their wait limit",0],
+ ["Operator trigger","event controller,","then repositioning",1]];
+const W=170,G=30;
+document.getElementById('steps').innerHTML=steps.map((s,i)=>{
+ const x=20+i*(W+G),c=s[3]?'p':'w',tc=s[3]?'t pt':'t',sc=s[3]?'s ps':'s';
+ const arr=i<5?`<path class="ar" d="M${x+W} 86 H${x+W+G-2}" marker-end="url(#ah2)"/>`:'';
+ return `<rect class="${c}" x="${x}" y="36" width="${W}" height="100" rx="12"/>
+ <text class="${tc}" x="${x+W/2}" y="72" text-anchor="middle">${s[0]}</text>
+ <text class="${sc}" x="${x+W/2}" y="96" text-anchor="middle">${s[1]}</text>
+ <text class="${sc}" x="${x+W/2}" y="114" text-anchor="middle">${s[2]}</text>${arr}`}).join('');
+
+const cards=[
+ {n:"Scenario loader",f:"FleetSimulationBase.py · misc/init_modules.py",in:["Scenario YAML","Initial fleet state (fleet200_uniform_zones_seed0)"],out:["Every block, built from its registered class","200 vehicles at start positions"],cfg:[["sim_env","ImmediateDecisionsSimulation"],["time_step","30 s"],["horizon","0–86 400 s, then drain"]],note:"After the horizon ends, assigned trips still run to completion; all paired runs drain the same way."},
+ {n:"Demand",f:"demand/demand.py · demand/TravelerModels.py",in:["Request CSV: time, origin node, destination node"],out:["New travelers each step → broker","Boarding and alighting records"],cfg:[["demand_name","Manhattan_2018"],["rq_type","BasicRequest"]],note:"This is realized truth. Forecasts change decisions, never the customers who arrive."},
+ {n:"Routing engine",f:"routing/road/NetworkTTMatrix.py",in:["Node travel-time matrix","Hourly travel-time factor file"],out:["Travel times and distances → dispatch, repositioning","Vehicle movement along routes"],cfg:[["network_name","Manhattan_2019_corrected"],["nw_dynamic_f","2018-11-12 hourly mean factor"]],note:"One global factor per hour: no local congestion, and more cars do not slow traffic."},
+ {n:"Vehicles",f:"simulation/Vehicles.py · simulation/Legs.py",in:["Assigned plans as route legs","Routes from the routing engine"],out:["Position and state → operator","Trajectories → output records"],cfg:[["op_fleet_composition","200 × single_user_vehtype"],["boarding time","30 s"]]},
+ {n:"Broker",f:"broker/BrokerBasic.py",in:["Request from demand","Offer from the operator"],out:["Request → operator","Offer → traveler, who accepts or leaves"],cfg:[["nr_mod_operators","1"],["user_max_decision_time","0 (decides at once)"]]},
+ {n:"Dispatch",f:"fleetctrl/PoolingIRSOnly.py · fleetctrl/pooling/immediate/insertion.py",in:["Request","Current vehicle plans","Travel times"],out:["Offer or reject","Updated vehicle plan"],cfg:[["op_max_wait_time","480 s"],["op_max_detour_time_factor","40 %"],["objective","distance_and_user_times_man"]],note:"Held fixed across every policy so differences come from repositioning."},
+ {n:"Repositioning slot",p:1,f:"fleetctrl/repositioning/*",in:["Idle and incoming vehicles","Zone demand from the forecast slot","Zone system"],out:["Repositioning targets added to vehicle plans"],cfg:[["op_repo_method","Greedy, ReservedSurge, CommittedSurge, Responsive, EventAware, EventInformedSurge, EventInformedGreedy"],["op_repo_timestep","300 or 900 s"],["op_repo_horizons","0–3600 s"],["op_repo_lock","false (dispatch may divert)"]],note:"System diagram: Surge repositioner. The EventInformed variants wrap the same planners with the event controller (next card). Targets are REPO_TARGET stops submitted through assign_vehicle_plan, never direct position writes."},
+ {n:"Forecast slot",p:1,f:"fleetctrl/forecast/*",in:["Saved XGBoost model (Demand_Predictor)","Forecast date and seeds","Observed requests"],out:["Departure and arrival counts per zone, per 15-min bin"],cfg:[["op_fc_type","XGBoostDemandForecast, XGBoostGaussianEventForecast, GaussianNoiseForecast"],["op_temporal_resolution","900 s"],["op_forecast_noise_std","0.2 (relative)"],["op_forecast_event_model","uplift (default) or taxi_share: 50 % of attendees leave by taxi over 60 min after the end"]],note:"System diagram: XGBoost forecaster. Loaded by the repositioning slot, which owns the zone system. Event-informed runs need XGBoostDemandForecast, which accepts the controller's events via set_events."},
+ {n:"Event controller",p:1,f:"fleetctrl/event_control/EventVerificationController.py · repositioning/EventInformedSurgeRepositioning.py",in:["Generated reports up to now, fed to the event ingestor","Beliefs per event","What-if demand from the forecaster"],out:["Verify queries to the trusted source","Accepted events × commitment weight → forecaster"],cfg:[["op_event_timestep","900 s (a multiple of op_repo_timestep)"],["commit rule","regret, priced by OptimizerRT"],["op_event_ingest_batch_min","30 min (pulled early on need_more)"],["op_event_llm_backend","colab, ollama, vllm or claude; regex if none"]],note:"System diagram: Event-aware verification controller. It moves no vehicle in the integrated runs; EventAwareRepositioning is the comparison where its own OptimizerRT plan moves the taxis."},
+ {n:"Zone system",f:"infra/Zoning.py",in:["Node-to-zone table"],out:["Zone of any position","Nodes and centroids to send vehicles to"],cfg:[["zone_system_name","Manhattan_Taxi_Zones_repositioning"],["zones","63"]]},
+ {n:"Standard evaluation",f:"evaluation/standard.py",in:["User stats","Vehicle trajectories","Operator stats"],out:["Service, distance and cost metrics","Our dashboards, compared against baseline"],cfg:[["vehicle cost","benchmark values, not calibrated NYC costs"]]}
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const li=a=>a.map(x=>`<li>${esc(x)}</li>`).join('');
+document.getElementById('cards').innerHTML=cards.map(c=>`<article class="c${c.p?' p':''}">
+<h3>${esc(c.n)}</h3><div class="f">${esc(c.f)}</div>
+<div class="io"><div><div class="h">In</div><ul>${li(c.in)}</ul></div><div class="arw" aria-hidden="true">→</div>
+<div class="core">${esc(c.n)}</div><div class="arw" aria-hidden="true">→</div>
+<div><div class="h">Out</div><ul>${li(c.out)}</ul></div></div>
+<dl>${c.cfg.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+${c.note?`<p class="note">${esc(c.note)}</p>`:''}</article>`).join('');
+}
+</script>
+</body>
+</html>

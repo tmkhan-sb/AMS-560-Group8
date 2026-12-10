@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event processing subcomponents</title>
+<meta name="claude:search" content="Block diagrams of the event processing and management component of a ride-hailing research system: how social, news and feed reports about city events are screened, turned into structured claims by an LLM, weighted by source reliability and recency, and combined into per-attribute beliefs with confidence. Includes the verification loop, the claim weighting formula, and a card per subcomponent with inputs, outputs and settings. Soft pastel architecture sheet.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical architecture sheet; same voice as the simulator sheet.
+   IDEA: the amber "Event processing and management" box from the system diagram, opened up.
+   PICTURE: one 15-minute batch snaking through screening, LLM extraction, weighting and beliefs.
+   COLOUR and TYPE: the team palette (amber processing, green information, lilac decision, red verify); Inter.
+   LAYOUT: main diagram, then the weighting mechanism, then one input/output card per block. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#16171a);--ink:light-dark(#2b2a27,#e9e7e2);--mute:light-dark(#6b675f,#a8a49b);
+--line:light-dark(#8a877f,#8f8c85);--card:light-dark(#ffffff,#202125);
+--bF:light-dark(#f2efe9,#2a2926);--bS:light-dark(#9a958a,#6d695f);
+--pF:light-dark(#eeedfc,#25233d);--pS:light-dark(#8b84de,#7c74d0);--pT:light-dark(#3b3196,#c4bfff);
+--gF:light-dark(#e4f4ec,#1b2e26);--gS:light-dark(#5aa784,#4f9677);--gT:light-dark(#12573e,#9fdcc0);
+--oF:light-dark(#faeddb,#33281b);--oS:light-dark(#b9874a,#a97b43);--oT:light-dark(#7a4a0c,#f0c58e);
+--red:light-dark(#d4572f,#ef8b68)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px);max-width:1300px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,42px);line-height:1.08;font-weight:600;margin:0 0 12px;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:24px;line-height:1.2;font-weight:600;margin:0 0 8px}
+p{max-width:70ch;margin:0 0 14px}.lede{color:var(--mute);font-size:17px}
+figure{margin:24px 0 0}figcaption{color:var(--mute);font-size:14px;max-width:80ch;margin-top:10px}
+.scroll{overflow-x:auto}
+svg.d{width:100%;min-width:980px;height:auto;display:block;font-family:Inter,system-ui,sans-serif}
+.d text{fill:var(--ink)}.d .t{font-size:15px;font-weight:600}.d .s{font-size:12px;fill:var(--mute)}
+.d .lab{font-size:12px;fill:var(--mute)}.d .ar{stroke:var(--line);stroke-width:1.5;fill:none}
+.d .arrhead{fill:var(--line)}.d .redhead{fill:var(--red)}
+.d .red{stroke:var(--red);stroke-width:1.8;fill:none}.d text.rt{fill:var(--red);font-size:12px;font-weight:500}
+.d .w{fill:var(--card);stroke:var(--bS)}
+.d .o{fill:var(--oF);stroke:var(--oS)}.d text.ot{fill:var(--oT)}.d text.os{fill:var(--oT);opacity:.85}
+.d .g{fill:var(--gF);stroke:var(--gS)}.d text.gt{fill:var(--gT)}.d text.gs{fill:var(--gT);opacity:.85}
+.d .p{fill:var(--pF);stroke:var(--pS)}.d text.pt{fill:var(--pT)}.d text.ps{fill:var(--pT);opacity:.85}
+.d .llm{fill:var(--card);stroke:var(--oS);stroke-width:1.6}
+.d .mute{fill:none;stroke:var(--bS);stroke-dasharray:5 4}
+.d .op{font-size:22px;fill:var(--mute)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 24px;font-size:14px;color:var(--mute);margin-top:14px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.sw{width:16px;height:16px;border-radius:4px;border:1px solid;display:inline-block}
+.sw.o{background:var(--oF);border-color:var(--oS)}.sw.g{background:var(--gF);border-color:var(--gS)}
+.sw.p{background:var(--pF);border-color:var(--pS)}.sw.r{height:0;width:22px;border:0;border-top:2px solid var(--red);border-radius:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,560px),1fr));gap:18px;margin-top:22px}
+.c{border:1px solid var(--oS);border-radius:14px;padding:18px 20px;background:var(--card)}
+.c.llmc{background:var(--oF)}
+.c h3{margin:0;font-size:18px;font-weight:600;color:var(--oT)}
+.c .f{font-size:13px;color:var(--mute);margin:2px 0 12px;overflow-wrap:anywhere}
+.io{display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,.8fr) 28px minmax(0,1fr);align-items:center;gap:6px;margin-bottom:12px}
+.io ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.io li{font-size:13px;line-height:1.35;background:var(--bF);border:1px solid var(--bS);border-radius:8px;padding:6px 9px;overflow-wrap:anywhere}
+.io .core{border:1.5px solid var(--oS);color:var(--oT);border-radius:10px;padding:10px;text-align:center;font-weight:600;font-size:14px;align-self:stretch;display:flex;align-items:center;justify-content:center}
+.io .arw{text-align:center;color:var(--line);font-size:18px}
+.io .h{font-size:12px;color:var(--mute);margin-bottom:4px}
+dl{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;font-size:14px}
+dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
+code{font-size:13px;overflow-wrap:anywhere;background:var(--bF);padding:1px 5px;border-radius:4px}
+.note{font-size:14px;margin:10px 0 0}
+@media(max-width:600px){.io{grid-template-columns:minmax(0,1fr)}.io .arw{transform:rotate(90deg)}dl{grid-template-columns:minmax(0,1fr)}dd{margin-bottom:6px}}
+</style>
+</head>
+<body>
+<main>
+<section class="band">
+<h1>Inside event processing and management</h1>
+<p class="lede">Every 30 minutes (sooner when the controller asks for more) the ingestor takes the batch of reports that arrived, throws out what it cannot trust, has the LLM turn the rest into structured claims, and folds those claims into one belief per event: a probability distribution over location, end time and attendance, plus a probability the event exists at all.</p>
+
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1320 690" role="img" aria-label="Block diagram of the event ingestor. Reports from the event stream generator enter screening, which drops injected, rate-limited, spam and duplicate reports into a drop log. Kept reports go to extraction, which uses the LLM processor in batched packs, then a rule check, then event matching. Matched claims are weighted, with the LLM also checking contradictions, then combined by the belief tracker and published by the event store to the verification controller. The controller sends verify queries to a trusted channel, whose reports re-enter the pipeline exempt from screening.">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrhead" d="M0,0 L10,5 L0,10 z"/></marker>
+<marker id="rh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="redhead" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs>
+
+<!-- container -->
+<rect class="o" x="200" y="60" width="870" height="610" rx="18"/>
+<text class="t ot" x="224" y="94" style="font-size:18px">Event processing and management</text>
+<text class="s os" x="224" y="116">EventIngestor · one batch every 30 min · beliefs + confidence per attribute</text>
+
+<!-- outside: generator -->
+<rect class="g" x="16" y="140" width="164" height="110" rx="12"/>
+<text class="t gt" x="98" y="180" text-anchor="middle">Event stream</text>
+<text class="t gt" x="98" y="199" text-anchor="middle">generator</text>
+<text class="s gs" x="98" y="222" text-anchor="middle">tweets, news, feeds</text>
+<path class="ar" d="M180 195 H228" marker-end="url(#ah)"/>
+
+<!-- top row -->
+<rect class="w" x="230" y="140" width="180" height="110" rx="12"/>
+<text class="t" x="320" y="180" text-anchor="middle">Screening</text>
+<text class="s" x="320" y="202" text-anchor="middle">injection, rate limit,</text>
+<text class="s" x="320" y="219" text-anchor="middle">spam, near-duplicates</text>
+
+<rect class="w" x="450" y="140" width="180" height="110" rx="12"/>
+<text class="t" x="540" y="180" text-anchor="middle">Extraction</text>
+<text class="s" x="540" y="202" text-anchor="middle">regex parse + LLM,</text>
+<text class="s" x="540" y="219" text-anchor="middle">merged into a claim</text>
+
+<rect class="w" x="670" y="140" width="170" height="110" rx="12"/>
+<text class="t" x="755" y="180" text-anchor="middle">Rule check</text>
+<text class="s" x="755" y="202" text-anchor="middle">real zone, ≤ 24 h ahead,</text>
+<text class="s" x="755" y="219" text-anchor="middle">plausible crowd</text>
+
+<rect class="w" x="880" y="140" width="170" height="110" rx="12"/>
+<text class="t" x="965" y="180" text-anchor="middle">Event matching</text>
+<text class="s" x="965" y="202" text-anchor="middle">same zone within 6 h,</text>
+<text class="s" x="965" y="219" text-anchor="middle">else a new event</text>
+
+<path class="ar" d="M410 195 H448" marker-end="url(#ah)"/><text class="lab" x="429" y="187" text-anchor="middle">kept</text>
+<path class="ar" d="M630 195 H668" marker-end="url(#ah)"/><text class="lab" x="649" y="187" text-anchor="middle">claim</text>
+<path class="ar" d="M840 195 H878" marker-end="url(#ah)"/>
+
+<!-- LLM processor -->
+<rect class="llm" x="450" y="300" width="180" height="90" rx="12"/>
+<text class="t" x="540" y="336" text-anchor="middle">LLM processor</text>
+<text class="s" x="540" y="358" text-anchor="middle">packs of 250 · cached</text>
+<path class="ar" d="M540 298 V252" marker-end="url(#ah)" marker-start="url(#ah)"/>
+<text class="lab" x="548" y="280">screen + extract</text>
+<path class="ar" d="M632 345 H900 V438" marker-end="url(#ah)" marker-start="url(#ah)"/>
+<text class="lab" x="766" y="337" text-anchor="middle">contradiction check</text>
+
+<!-- drop log -->
+<rect class="mute" x="230" y="440" width="170" height="110" rx="12"/>
+<text class="t" x="315" y="482" text-anchor="middle" style="fill:var(--mute)">Drop log</text>
+<text class="s" x="315" y="504" text-anchor="middle">count + reason</text>
+<text class="s" x="315" y="521" text-anchor="middle">per dropped report</text>
+<path class="ar" d="M315 250 V438" marker-end="url(#ah)"/><text class="lab" x="323" y="345">dropped</text>
+
+<!-- bottom row, right to left -->
+<rect class="w" x="880" y="440" width="170" height="110" rx="12"/>
+<text class="t" x="965" y="480" text-anchor="middle">Claim weighting</text>
+<text class="s" x="965" y="502" text-anchor="middle">source × independence</text>
+<text class="s" x="965" y="519" text-anchor="middle">× recency × agreement</text>
+
+<rect class="w" x="660" y="440" width="180" height="110" rx="12"/>
+<text class="t" x="750" y="480" text-anchor="middle">Belief tracker</text>
+<text class="s" x="750" y="502" text-anchor="middle">distribution per attribute</text>
+<text class="s" x="750" y="519" text-anchor="middle">+ P(event exists)</text>
+
+<rect class="w" x="440" y="440" width="180" height="110" rx="12"/>
+<text class="t" x="530" y="480" text-anchor="middle">Event store</text>
+<text class="s" x="530" y="502" text-anchor="middle">publish, prune ended,</text>
+<text class="s" x="530" y="519" text-anchor="middle">SQLite records</text>
+
+<path class="ar" d="M965 250 V438" marker-end="url(#ah)"/><text class="lab" x="957" y="290" text-anchor="end">per-event claims</text>
+<path class="ar" d="M880 495 H842" marker-end="url(#ah)"/>
+<path class="ar" d="M660 495 H622" marker-end="url(#ah)"/>
+
+<!-- output to controller -->
+<path class="ar" d="M530 550 V615 H1108" marker-end="url(#ah)"/>
+<text class="lab" x="760" y="607" text-anchor="middle">events: best value + confidence per attribute</text>
+<rect class="p" x="1110" y="570" width="194" height="90" rx="12"/>
+<text class="t pt" x="1207" y="606" text-anchor="middle">Verification</text>
+<text class="t pt" x="1207" y="625" text-anchor="middle">controller</text>
+<text class="s ps" x="1207" y="645" text-anchor="middle">runs inside FleetPy</text>
+
+<!-- verify loop -->
+<path class="red" d="M1207 570 V392" marker-end="url(#rh)"/>
+<text class="rt" x="1215" y="488">verify(attr)</text>
+<rect class="g" x="1110" y="300" width="194" height="90" rx="12"/>
+<text class="t gt" x="1207" y="336" text-anchor="middle">Trusted channel</text>
+<text class="s gs" x="1207" y="358" text-anchor="middle">official source for one attr</text>
+<path class="ar" d="M1207 300 V28 H320 V138" marker-end="url(#ah)"/>
+<text class="lab" x="760" y="20" text-anchor="middle">trusted reports, exempt from screening</text>
+</svg>
+</div>
+<div class="legend">
+<span><i class="sw o"></i>Event processing (this component)</span>
+<span><i class="sw g"></i>Event information path</span>
+<span><i class="sw p"></i>Demand and decision</span>
+<span><i class="sw r"></i>Verify query</span>
+</div>
+<figcaption>Reports flow left to right across the top, then claims flow right to left along the bottom into a belief. The LLM does two jobs: reading reports (screen and extract, in packs of up to 250; reports the regex already parses cleanly skip it) and judging whether a low-reliability claim contradicts the consensus. The controller runs inside FleetPy's repositioning slot and feeds this pipeline the reports generated up to the current simulated time. When it decides one attribute is worth checking, <code>verify(attr)</code> pulls a trusted report and re-runs the same pipeline on it.</figcaption>
+</figure>
+</section>
+
+<section class="band">
+<h2>How a claim earns its weight</h2>
+<p>The belief is a weighted vote. Each claim's weight is a product of four factors, so one unreliable, repeated, stale or contradicting report counts for very little, and a fresh trusted report dominates.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1240 300" role="img" aria-label="Claim weight equals source reliability times independence times recency decay times agreement factor. Weighted claims vote into a distribution for each of location, end time and attendance, and their raw total sets the probability that the event exists.">
+<defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrhead" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<g id="factors"></g>
+<path class="ar" d="M880 100 H918" marker-end="url(#ah2)"/>
+<rect class="o" x="920" y="20" width="300" height="250" rx="14"/>
+<text class="t ot" x="940" y="50">Belief per event</text>
+<g id="dists"></g>
+</svg>
+</div>
+<figcaption>Values are from <code>file_event_ingestor_config.json</code>. Before normalising, each attribute's leading value gets neighbours added as candidates (the three nearest zones, ±15 and ±30 min, half and double the crowd) with a small prior of 0.05, so the belief can shift when a later report disagrees.</figcaption>
+</figure>
+</section>
+
+<section class="band">
+<h2>Each subcomponent, in and out</h2>
+<p>Everything below lives in <code>event_processing/event_ingestor.py</code> unless noted, with settings from <code>file_event_ingestor_config.json</code>.</p>
+<div class="cards" id="cards"></div>
+</section>
+</main>
+
+<script>
+{
+const F=[
+ ["Source reliability","twitter 0.35 · news 0.90","feed 0.95 · trusted 0.99"],
+ ["Independence","near-duplicate × 0.1","same source × 0.25"],
+ ["Recency","halves every 45 min","since the report"],
+ ["Agreement","contradicts consensus:","× 0.15 (LLM-judged)"]];
+document.getElementById('factors').innerHTML=F.map((f,i)=>{const x=20+i*215;
+ return `<rect class="w" x="${x}" y="40" width="185" height="120" rx="12"/>
+ <text class="t" x="${x+92}" y="80" text-anchor="middle">${f[0]}</text>
+ <text class="s" x="${x+92}" y="106" text-anchor="middle">${f[1]}</text>
+ <text class="s" x="${x+92}" y="124" text-anchor="middle">${f[2]}</text>`+
+ (i<3?`<text class="op" x="${x+200}" y="108" text-anchor="middle">×</text>`:'')}).join('')+
+ `<text class="s" x="450" y="200" text-anchor="middle">Rule-check failures multiply in a further 0.05; trusted reports skip the duplicate and rate filters.</text>`;
+const D=[["Location","zone → p"],["End time","15-min slot → p"],["Attendance","250-person bin → p"],["Exists","1 − exp(−W / 1.2)"]];
+document.getElementById('dists').innerHTML=D.map((d,i)=>{const y=68+i*48;
+ return `<rect class="w" x="940" y="${y}" width="260" height="40" rx="8"/>
+ <text class="t" x="954" y="${y+25}" style="font-size:13px">${d[0]}</text>
+ <text class="s" x="1186" y="${y+25}" text-anchor="end">${d[1]}</text>`}).join('');
+
+const cards=[
+ {n:"Screening",f:"EventIngestor.ingest() phase 1 · SpamFilter · RateLimiter · MinHashLSH",in:["Batch of reports from the stream","Trusted reports from verify()"],out:["Kept reports → extraction","Dropped reports with a reason"],cfg:[["injection","drop prompt-injection text, max 1000 chars"],["rate limit","token buckets per source type and per source"],["spam","rules + repeat bursts, threshold 0.45"],["duplicates","drop at similarity ≥ 0.88"],["exempt","trusted"]]},
+ {n:"Extraction",f:"HybridExtractor · MockExtractor (regex)",in:["Kept report text","Known venue and zone names"],out:["Claim: location, end time, attendance, event type"],cfg:[["extractor","regex always; LLM merged in when a backend is up"],["llm_max_deviation","0.15"]],note:"Fast path is on: a report with no spam signal and all attributes cleanly parsed by regex skips the LLM. Without an LLM the regex claim is used as is, so the pipeline still runs offline."},
+ {n:"LLM processor",llm:1,f:"llm_backend.py · run_remote.py · gemini_llm_client.py",in:["Packs of up to 30 reports","Consensus vs claim pairs"],out:["Spam score, injection flag, attributes (JSON schema)","Contradiction score 0–1"],cfg:[["backends","Ollama qwen3:8b, vLLM, Claude, Colab HTTP, dry run; Gemini (gemini-3.5-flash-lite, ≤ 14 requests/min) via run.py --llm-provider gemini"],["llm_pack_size","250"],["llm_max_workers","1"],["llm_fast_path","true"],["llm_usage_scale","0.85 (blend with rule result)"]],note:"Temperature 0 and schema-constrained output; failed packs fall back item by item, then to the rule result."},
+ {n:"Rule check",f:"EventIngestor._rule_check",in:["Extracted claim"],out:["Claim with cross-check factor 1 or 0.05"],cfg:[["location","must be one of the 63 zones"],["end time","on the 15-min grid, ≤ 24 h from the report"],["attendance","0 < x ≤ 300 000"]]},
+ {n:"Event matching",f:"EventIngestor._resolve_event_key",in:["Checked claim","Claims already held per event"],out:["Claim filed under an event key"],cfg:[["match","same zone, within 6 h of that event's last claim"],["new key","evt-day-zone-type"]],note:"Claims for an event already pruned are discarded."},
+ {n:"Claim weighting",f:"EventIngestor._claim_weights_for",in:["All claims for one event","Current time"],out:["One weight per claim"],cfg:[["consensus","value holding ≥ 0.6 mass and ≥ 55 % share"],["checked","only sources below 0.88 reliability"],["penalty","contradicting weight × 0.15"]]},
+ {n:"Belief tracker",f:"EventIngestor.get_belief · contracts.Belief",in:["Weighted claims"],out:["Distribution over each attribute","P(exists)"],cfg:[["prior_alpha","0.05"],["exists_scale","1.2"],["attributes","location, end_time, magnitude"]]},
+ {n:"Event store",f:"EventDataStore · SQLiteSink · MessageDB",in:["Belief per event"],out:["Published events with confidence → controller (subscribers)"],cfg:[["publish if","P(exists) ≥ 0.15 and attendance ≥ 100"],["confidence","P(exists) × mean attribute confidence"],["prune","end passed with end conf ≥ 0.75, 30 min grace; or TTL 12 h (festival 48 h)"]]},
+ {n:"Verification query",f:"EventIngestor.verify",in:["Attribute to check, from the controller"],out:["Updated belief for that event"],cfg:[["source","the event stream generator's trusted channel, called by the event controller in FleetPy"],["path","same ingest(), verified=True"]]}
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const li=a=>a.map(x=>`<li>${esc(x)}</li>`).join('');
+document.getElementById('cards').innerHTML=cards.map(c=>`<article class="c${c.llm?' llmc':''}">
+<h3>${esc(c.n)}</h3><div class="f">${esc(c.f)}</div>
+<div class="io"><div><div class="h">In</div><ul>${li(c.in)}</ul></div><div class="arw" aria-hidden="true">→</div>
+<div class="core">${esc(c.n)}</div><div class="arw" aria-hidden="true">→</div>
+<div><div class="h">Out</div><ul>${li(c.out)}</ul></div></div>
+<dl>${c.cfg.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+${c.note?`<p class="note">${esc(c.note)}</p>`:''}</article>`).join('');
+}
+</script>
+</body>
+</html>

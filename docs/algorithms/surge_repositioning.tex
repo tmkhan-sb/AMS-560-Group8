@@ -1,0 +1,84 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.7in]{geometry}
+\usepackage{amsmath}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\pagestyle{empty}
+\begin{document}
+\noindent\textbf{Surge reservation repositioning.}
+The policy anticipates sharp increases in forecast demand and reserves vehicles near affected zones before a surge begins. Vehicles may finish accepted passenger trips before staging, and reservations allow compatible work before the timed commitment. At each decision epoch, the policy detects contiguous high-rate forecast intervals, computes fleet-limited staging targets, and reserves eligible vehicles in order of earliest arrival. Existing reservations count toward the targets. When no surge is active, the policy falls back to responsive repositioning.
+
+\medskip
+\noindent For zone $z$, the background rate is $b_z=\max\{\operatorname{median}_k(r_{zk}),b_{\min}\}$, where $r_{zk}$ is the forecast demand rate in interval $k$. A qualifying episode consists of consecutive intervals with $r_{zk}\geq\rho b_z$ and total excess demand at least $\eta$. Its raw staging target is
+\[
+T_e^{\mathrm{raw}}=\left\lceil cE_e+b_{z_e}L_e+s\right\rceil,
+\qquad B=\lfloor\alpha N\rfloor,
+\]
+where $E_e$ is remaining excess demand, $L_e$ remaining episode duration, $c$ the coverage fraction, $s$ a safety allowance, and $N$ fleet size. Targets exceeding budget $B$ are scaled proportionally and rounded by largest remainder.
+
+\begin{algorithm}[h]
+\caption{Surge Reservation Repositioning}
+\label{alg:surge-repositioning}
+\begin{algorithmic}[1]
+\Procedure{SurgeReposition}{$t,\mathcal{V},\mathcal{F},\mathcal{A},\mathcal{C}$}
+    \State Obtain interval demand forecasts from $\mathcal{F}$
+    \State Estimate each zone's background demand rate
+    \State Detect contiguous high-rate episodes with sufficient excess demand
+    \State Keep the earliest qualifying episode per zone
+    \State Remove expired episodes from $\mathcal{A}$
+    \State Add new episodes and merge overlapping detections into $\mathcal{A}$
+    \State Remove completed or missing reservations from $\mathcal{C}$
+    \If{$\mathcal{A}=\emptyset$}
+        \State \Return \Call{ResponsiveReposition}{$t,\mathcal{V},\mathcal{F}$}
+    \EndIf
+    \State Recompute remaining excess demand for each active episode
+    \State $B\gets\lfloor\alpha|\mathcal{V}|\rfloor$
+    \State Compute staging targets using coverage and safety allowances
+    \State Scale targets to budget $B$ if necessary
+    \State $\mathcal{M}\gets\emptyset$
+    \State Sort episodes by start time, then decreasing excess demand
+    \For{each episode $e\in\mathcal{A}$}
+        \State $P_e\gets$ number of existing reservations for zone $z_e$
+        \If{$t\geq\operatorname{start}(e)$}
+            \State Add currently idle vehicles in $z_e$ to $P_e$
+        \EndIf
+        \State $n_e\gets\max\{0,T_e-P_e\}$
+        \State Set an arrival deadline for episode $e$
+        \State $\mathcal{K}_e\gets$ unreserved vehicles that can finish
+        \Statex \hspace{\algorithmicindent}\hspace{\algorithmicindent}
+            accepted work and reach $z_e$ before the deadline
+        \State Sort $\mathcal{K}_e$ by earliest arrival, then travel time
+        \For{each vehicle $v\in\mathcal{K}_e$}
+            \If{$n_e=0$ or $|\mathcal{C}|\geq B$}
+                \State \textbf{break}
+            \EndIf
+            \State Append a timed, end-locked staging stop to $v$'s plan
+            \If{the revised plan is feasible}
+                \State Assign the revised plan, preserving accepted requests
+                \State Record the reservation in $\mathcal{C}$ and $\mathcal{M}$
+                \State $n_e\gets n_e-1$
+            \EndIf
+        \EndFor
+    \EndFor
+    \State \Return $\mathcal{M}$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\clearpage
+\noindent\textbf{State and timing.}
+$\mathcal{V}$ is the fleet, $\mathcal{F}$ the forecast provider, $\mathcal{A}$ the persistent set of active episodes, and $\mathcal{C}$ the persistent vehicle reservations. $\mathcal{M}$ records newly assigned reservations. Before a surge begins, the arrival deadline includes an advance-arrival buffer; during a surge it is bounded by the episode's end and the configured wait allowance. The timed staging stop prevents release before the surge begins. Candidate vehicles must also satisfy the maximum staging travel time, and final assignments must pass vehicle-plan feasibility checks. Targets are recalculated online; existing valid reservations are retained even if a target decreases.
+
+\bigskip
+\noindent\textbf{Supporting components.}
+\begin{description}
+\item[\texttt{surge\_commitment\_policy.py}] Splits the lookahead into forecast intervals, detects surge episodes, and allocates fleet-limited staging targets.
+\item[\texttt{ResponsiveZoneRepositioning}] Provides the fallback policy. It protects short-term local supply and moves idle vehicles toward the largest actionable shortages using fleet-limited peak-demand targets.
+\item[\texttt{GreedyZoneRepositioning}] Provides shared zone representatives and plan preparation, including removal of optional repositioning stops.
+\item[\texttt{VehiclePlan} / \texttt{RoutingTargetPlanStop}] Represent reservations as timed, end-locked stops and check the feasibility of revised plans.
+\item[\texttt{EventInformedSurgeRepositioning}] Runs the event verification controller and updates the forecaster before invoking the same surge reservation policy.
+\end{description}
+
+\medskip
+\noindent This algorithm describes \texttt{ReservedSurgeRepositioning}, the reservation variant used in the experiment configuration. The separate \texttt{CommittedSurgeRepositioning} variant uses stronger plan locking.
+\end{document}

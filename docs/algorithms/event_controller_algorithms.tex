@@ -1,0 +1,136 @@
+\documentclass[11pt]{article}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{amsmath}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\pagestyle{plain}
+\setlength{\emergencystretch}{3em}
+\begin{document}
+\noindent\textbf{Event verification controller.}
+The controller decides which reported events should influence fleet planning, how strongly to account for them, and which uncertain facts are worth checking. It maintains beliefs about existence, location, end time, and attendance. The algorithms below describe the decision-aware policy with regret-based commitment. Final weighted event estimates inform the forecaster; the surge repositioner then acts on the updated forecast. Hypothetical vehicle movements used to estimate decision costs are not dispatched by this controller in the integrated architecture.
+
+\medskip
+\noindent\textbf{Control loop.}
+At each epoch, available reports update event beliefs. The controller screens events, selects commitments, and estimates the consequences of uncertain facts. After obtaining trusted verification answers, it recalculates commitments before handing events to the forecaster. Missing time and attendance values use configured priors; events without a usable location cannot be planned for. Small or implausible events are excluded, while credible attendance estimates exceeding venue capacity are capped.
+
+\begin{algorithm}[h]
+\caption{Event Verification Control Loop}
+\begin{algorithmic}[1]
+\Procedure{EventControl}{$t,\mathcal{V},\mathcal{R}$}
+    \State Ingest newly available reports from $\mathcal{R}$
+    \State $\mathcal{B}\gets$ updated event beliefs
+    \State $S\gets$ current idle supply and scheduled vehicle availability
+    \State Fill missing time and attendance beliefs using configured priors
+    \State Exclude events without a usable location
+    \State Identify expired, insignificant, or implausible events
+    \State Adjust attendance estimates using venue capacity
+    \State $\mathcal{E}\gets$ events eligible for planning
+    \State $\mathbf{w}\gets\Call{SelectCommitments}{\mathcal{E},\mathcal{B},S}$
+    \State Construct demand using event estimates and weights $\mathbf{w}$
+    \State Compute a reference fleet plan for this demand
+    \State Estimate decision losses under alternative event attributes
+    \State Update event statuses: focus, accept, or drop
+    \State $\mathcal{Q}\gets\Call{SelectChecks}{\mathcal{E},\mathcal{B},S}$
+    \State Send checks and monitoring feedback to the ingestor
+    \If{$\mathcal{Q}\neq\emptyset$}
+        \State Obtain trusted answers and update event beliefs
+        \State Repeat screening and commitment selection
+        \Comment{No further checks this epoch}
+    \EndIf
+    \State Pass eligible event estimates and positive weights to the forecaster
+    \State \Return updated event handoff
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\noindent Here $t$ is the current time, $\mathcal{V}$ the fleet, $\mathcal{R}$ the report stream, $\mathcal{B}$ event beliefs, and $S$ the fleet state. Monitoring feedback can request missing facts or more reports, focus attention on consequential events, or stop tracking expired or officially denied events.
+
+\clearpage
+\noindent\textbf{Regret-based commitment selection.}
+Each event receives a weight from a discrete set, typically $\mathcal{W}=\{0,\tfrac14,\tfrac12,1\}$. This determines how strongly the event contributes to planning demand. For event $e$ with existence probability $p_e$, the controller minimizes
+\[
+J_e(w)=p_eR_e^{+}(w)+(1+\lambda)(1-p_e)R_e^{-}(w),
+\]
+where $R_e^{+}(w)$ and $R_e^{-}(w)$ are losses relative to the best plan if the event is real or absent, respectively; $\lambda$ adds a false-alarm penalty. Events share the fleet, so weights are updated sequentially over a bounded number of passes with other event weights held fixed. This is a heuristic rather than a joint global optimization.
+
+\begin{algorithm}[h]
+\caption{Regret-Based Event Commitment}
+\begin{algorithmic}[1]
+\Procedure{SelectCommitments}{$\mathcal{E},\mathcal{B},S$}
+    \State Initialize each $w_e$ to the option nearest $p_e$
+    \State Order events by decreasing existence probability
+    \For{each permitted commitment pass}
+        \State $\mathrm{changed}\gets\mathrm{false}$
+        \For{each event $e\in\mathcal{E}$}
+            \State Hold all other event weights fixed
+            \State Construct demand with $e$ present and with $e$ absent
+            \If{$e$ adds no required supply within the pricing horizon}
+                \State $w_e^{*}\gets0$ \Comment{Defer commitment}
+            \Else
+                \State Find the best plan for each possibility
+                \For{each weight $w\in\mathcal{W}$}
+                    \State Compute a plan using commitment $w$
+                    \State Evaluate its regret if $e$ is real or absent
+                    \State $J_e(w)\gets p_eR_e^{+}(w)
+                        +(1+\lambda)(1-p_e)R_e^{-}(w)$
+                \EndFor
+                \State $w_e^{*}\gets$ weight minimizing $J_e(w)$
+            \EndIf
+            \State Update $w_e$ and record whether it changed
+        \EndFor
+        \If{no weight changed}
+            \State \textbf{break}
+        \EndIf
+    \EndFor
+    \State \Return $\mathbf{w}$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\noindent Near-ties favor the weight closest to the event's existence probability, then the smaller weight. \texttt{OptimizerRTPricer} supplies counterfactual plan costs in the current configuration. An event outside the effective pricing horizon can be deferred until a later epoch.
+
+\clearpage
+\noindent\textbf{Decision-aware verification selection.}
+An uncertain fact is checked when its estimated decision value exceeds its verification cost. For location, end time, and attendance, the controller considers likely alternative values and estimates the expected regret of retaining the reference plan. For existence, the regret-based policy uses the selected commitment's expected regret as the value of a perfect check. These are decision-loss estimates for prioritization, rather than a full expected-information-value calculation over all posterior beliefs.
+
+\medskip
+\noindent Checks are ranked by estimated value minus cost, subject to per-epoch and remaining total limits on the number of checks. Here $c_a$ is the monetary cost of checking attribute $a$, while $q$ is the remaining check-count allowance.
+
+\begin{algorithm}[h]
+\caption{Decision-Aware Verification Selection}
+\begin{algorithmic}[1]
+\Procedure{SelectChecks}{$\mathcal{E},\mathcal{B},S$}
+    \State $\mathcal{K}\gets\emptyset$
+    \State $q\gets$ remaining number of checks allowed this epoch
+    \For{each eligible event $e\in\mathcal{E}$}
+        \For{each uncertain attribute $a\in
+            \{\mathrm{location},\mathrm{end\ time},\mathrm{attendance}\}$}
+            \State Consider the most likely alternative values of $a$
+            \State $V_{ea}\gets$ probability-weighted regret of the
+            \Statex \hspace{\algorithmicindent}\hspace{\algorithmicindent}\hspace{\algorithmicindent}
+                reference plan under these alternatives
+            \State Add $(e,a,V_{ea}-c_a)$ to $\mathcal{K}$
+        \EndFor
+        \If{existence checks are enabled and $0<p_e<1$}
+            \State $V_{e,\mathrm{exists}}\gets$ expected regret of the selected commitment
+            \State Add $(e,\mathrm{exists},V_{e,\mathrm{exists}}-c_{\mathrm{exists}})$ to $\mathcal{K}$
+        \EndIf
+    \EndFor
+    \State Remove candidates with nonpositive net value
+    \State Sort remaining candidates by decreasing net value
+    \State $\mathcal{Q}\gets$ first $q$ candidates
+    \State Record check usage and verification spending
+    \State \Return $\mathcal{Q}$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\noindent\textbf{Supporting components.}
+\begin{description}
+\item[\texttt{EventVerificationController}] Connects report ingestion, fleet state, forecasting, the decision policy, and logging.
+\item[\texttt{EventIngestor}, \texttt{\_ReaderAdapter}, \texttt{IngestorLink}]\hfill\break Maintain and expose beliefs, apply corroboration rules, obtain trusted answers, and receive monitoring feedback.
+\item[\texttt{EventAwareController}] Screens events, chooses commitments, estimates decision stakes, and selects checks.
+\item[\texttt{OptimizerRTPricer}] Prices commitment regret using hypothetical fleet plans.
+\item[\texttt{EventInformedSurgeRepositioning}] Sends weighted event estimates to the forecaster before invoking surge repositioning.
+\end{description}
+\end{document}

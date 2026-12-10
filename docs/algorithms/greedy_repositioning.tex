@@ -1,0 +1,41 @@
+\documentclass[11pt]{article}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{amsmath}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\pagestyle{empty}
+\begin{document}
+\noindent\textbf{Greedy repositioning baseline.}
+At each decision epoch, the policy moves surplus idle vehicles toward zones with forecast demand shortages. Target supply is the rounded-up weighted demand forecast. Available supply includes idle vehicles and known arrivals within the planning horizon, while only currently idle vehicles may be dispatched. Feasible zone pairs are processed in increasing travel time, assigning as many vehicles as possible without exceeding the origin's surplus or the destination's shortage. This solver-free heuristic does not jointly optimize movements across the fleet.
+
+\medskip
+\noindent Let $Z$ be the set of zones, $D_z$ forecast demand, $A_z$ available supply, $I_z$ idle supply, $w$ the demand weight, $H$ the planning horizon, and $\tau_{ij}$ travel time between zone representatives.
+
+\begin{algorithm}[h]
+\caption{Greedy Repositioning}
+\label{alg:greedy-repositioning}
+\begin{algorithmic}[1]
+\Procedure{GreedyReposition}{$Z,D,A,I,\tau,w,H$}
+    \State $\mathcal{M} \gets \emptyset$
+    \For{each zone $z \in Z$}
+        \State $T_z \gets \lceil wD_z \rceil$ \Comment{Target supply}
+        \State $S_z \gets \min\{I_z,\max\{0,\lfloor A_z-T_z \rfloor\}\}$ \Comment{Dispatchable surplus}
+        \State $Q_z \gets \max\{0,\lceil T_z-A_z \rceil\}$ \Comment{Supply shortage}
+    \EndFor
+    \State $\mathcal{E} \gets \{(i,j) \in Z \times Z : i \neq j,\ 0 \leq \tau_{ij} \leq H\}$
+    \State Sort $\mathcal{E}$ by increasing travel time $\tau_{ij}$
+    \For{each $(i,j) \in \mathcal{E}$}
+        \State $m \gets \min\{S_i,Q_j\}$
+        \If{$m > 0$}
+            \State $\mathcal{M} \gets \mathcal{M} \cup \{(i,j,m)\}$
+            \State $S_i \gets S_i-m$
+            \State $Q_j \gets Q_j-m$
+        \EndIf
+    \EndFor
+    \State \Return $\mathcal{M}$ \Comment{Planned interzone vehicle movements}
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\noindent Travel-time ties are broken by zone identifiers. Planned movements are implemented by selecting eligible idle vehicles closest to each destination, subject to travel-time and plan-feasibility checks.
+\end{document}

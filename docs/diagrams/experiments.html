@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How experiments are configured and run</title>
+<meta name="claude:search" content="Architecture sheet for a FleetPy-based ride-hailing experiment setup: how small YAML config layers are combined by a scenario file, composed into one parameter set per run, and run through the simulator, which data files each layer depends on, which parameters each layer owns, and a worked example of one scenario expanding into eight runs. Pastel block diagrams with tables and copyable commands.">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical architecture sheet, same family as the simulator and event processing sheets.
+   IDEA: the "Test runner" box of the system diagram, opened up: a recipe card of layers plus a pantry of data files.
+   PICTURE: scenario -> compose -> run -> FleetPy -> results, then layers wired to the files they pull in.
+   COLOUR and TYPE: team palette (beige harness, lilac decision, green information, amber processing); Inter.
+   LAYOUT: pipeline, dependency map, parameter table, worked example, data table, commands. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#16171a);--ink:light-dark(#2b2a27,#e9e7e2);--mute:light-dark(#6b675f,#a8a49b);
+--line:light-dark(#8a877f,#8f8c85);--card:light-dark(#ffffff,#202125);
+--bF:light-dark(#f2efe9,#2a2926);--bS:light-dark(#9a958a,#6d695f);--bT:light-dark(#3a3833,#e6e2d9);
+--pF:light-dark(#eeedfc,#25233d);--pS:light-dark(#8b84de,#7c74d0);--pT:light-dark(#3b3196,#c4bfff);
+--gF:light-dark(#e4f4ec,#1b2e26);--gS:light-dark(#5aa784,#4f9677);--gT:light-dark(#12573e,#9fdcc0);
+--oF:light-dark(#faeddb,#33281b);--oS:light-dark(#b9874a,#a97b43);--oT:light-dark(#7a4a0c,#f0c58e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px);max-width:1300px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,42px);line-height:1.08;font-weight:600;margin:0 0 12px;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:24px;line-height:1.2;font-weight:600;margin:0 0 8px}
+p{max-width:72ch;margin:0 0 14px}.lede{color:var(--mute);font-size:17px}
+figure{margin:24px 0 0}figcaption{color:var(--mute);font-size:14px;max-width:80ch;margin-top:10px}
+.scroll{overflow-x:auto}
+svg.d{width:100%;min-width:980px;height:auto;display:block;font-family:Inter,system-ui,sans-serif}
+.d text{fill:var(--ink)}.d .t{font-size:15px;font-weight:600}.d .s{font-size:12px;fill:var(--mute)}
+.d .lab{font-size:12px;fill:var(--mute)}.d .ar{stroke:var(--line);stroke-width:1.5;fill:none}
+.d .dash{stroke-dasharray:5 4}.d .arrhead{fill:var(--line)}
+.d .w{fill:var(--card);stroke:var(--bS)}.d .b{fill:var(--bF);stroke:var(--bS)}
+.d .p{fill:var(--pF);stroke:var(--pS)}.d .g{fill:var(--gF);stroke:var(--gS)}.d .o{fill:var(--oF);stroke:var(--oS)}
+.d text.pt{fill:var(--pT)}.d text.gt{fill:var(--gT)}.d text.ot{fill:var(--oT)}.d text.bt{fill:var(--bT)}
+code{font-size:13px;overflow-wrap:anywhere;background:var(--bF);padding:1px 5px;border-radius:4px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:16px}
+th{text-align:left;font-weight:600;color:var(--mute);font-size:13px;border-bottom:1.5px solid var(--bS);padding:8px 10px 8px 0}
+td{border-bottom:1px solid var(--bF);padding:9px 10px 9px 0;vertical-align:top}
+table.lay,table.files{table-layout:fixed}table.lay td,table.files td{overflow-wrap:anywhere}
+table.lay th:nth-child(1){width:26%}table.lay th:nth-child(2){width:36%}table.files th:nth-child(1){width:32%}table.files th:nth-child(2){width:13%}table.files th:nth-child(3){width:29%}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;font-size:12px;border-radius:6px;padding:1px 7px;margin:0 4px 4px 0;border:1px solid var(--bS);background:var(--bF);max-width:100%;overflow-wrap:anywhere}
+.tag.p{background:var(--pF);border-color:var(--pS);color:var(--pT)}.tag.g{background:var(--gF);border-color:var(--gS);color:var(--gT)}.tag.o{background:var(--oF);border-color:var(--oS);color:var(--oT)}
+.grid8{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:10px;margin-top:16px}
+.run{border:1px solid var(--bS);border-radius:10px;padding:10px 12px;font-size:13px;background:var(--card)}
+.run b{display:block;font-size:13px;font-weight:600;overflow-wrap:anywhere;margin-bottom:4px}
+.run.on{border-color:var(--pS);background:var(--pF)}.run.off{opacity:.6;border-style:dashed}
+.run span{color:var(--mute)}
+.cmd{position:relative;margin:12px 0}.cmd pre{margin:0;background:var(--bF);border:1px solid var(--bS);border-radius:10px;padding:14px 16px;font-size:13px;line-height:1.5;overflow-x:auto}
+.cmd .cap{font-size:13px;color:var(--mute);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+button{font:inherit;font-size:13px;min-height:36px;padding:4px 14px;border-radius:8px;border:1px solid var(--bS);background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:2px solid var(--pS);outline-offset:2px}
+ul.notes{padding-left:20px;max-width:80ch}ul.notes li{margin-bottom:8px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--bS)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main>
+<section class="band">
+<h1>How an experiment is built and run</h1>
+<p class="lede">FleetPy wants one flat dictionary of about 80 parameters per simulation. We never write that dictionary by hand. Each parameter lives in exactly one small YAML <em>layer</em>; a <em>scenario</em> file picks the layers and says which ones to vary; <code>compose.py</code> turns that into one full parameter set per run, and <code>run.py</code> hands each set to FleetPy and records exactly which layer files produced it.</p>
+
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1280 410" role="img" aria-label="Run pipeline: a scenario file names config layers; compose.py follows extends chains, fills path placeholders, merges layers with one home per key, and expands the vary block into one parameter set per run; run.py filters runs, saves each run's parameters and layer hashes to results/study/configs, and runs FleetPy once per run, sequentially or in a process pool; FleetPy reads its input files from data/ and writes outputs to results/study/run.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrhead" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<rect class="b" x="270" y="14" width="250" height="66" rx="12"/>
+<text class="t bt" x="395" y="42" text-anchor="middle">Config layers</text>
+<text class="s" x="395" y="62" text-anchor="middle">experiments/configs/**.yaml</text>
+<path class="ar" d="M395 80 V118" marker-end="url(#ah)"/><text class="lab" x="403" y="104">loads</text>
+
+<rect class="w" x="20" y="120" width="200" height="150" rx="12"/>
+<text class="t" x="120" y="156" text-anchor="middle">Scenario</text>
+<text class="s" x="120" y="182" text-anchor="middle">study · layers · vary</text>
+<text class="s" x="120" y="200" text-anchor="middle">name template</text>
+<text class="s" x="120" y="226" text-anchor="middle">experiments/scenarios/</text>
+
+<rect class="w" x="270" y="120" width="250" height="150" rx="12"/>
+<text class="t" x="395" y="156" text-anchor="middle">compose.py</text>
+<text class="s" x="395" y="182" text-anchor="middle">follow extends, fill ${data} ${root}</text>
+<text class="s" x="395" y="200" text-anchor="middle">merge: a key set twice is an error</text>
+<text class="s" x="395" y="218" text-anchor="middle">vary → one run per combination</text>
+<text class="s" x="395" y="236" text-anchor="middle">name from _meta tags</text>
+
+<rect class="w" x="570" y="120" width="230" height="150" rx="12"/>
+<text class="t" x="685" y="156" text-anchor="middle">run.py</text>
+<text class="s" x="685" y="182" text-anchor="middle">--only, --dry-run</text>
+<text class="s" x="685" y="200" text-anchor="middle">save config + layer hashes</text>
+<text class="s" x="685" y="218" text-anchor="middle">sequential or process pool</text>
+<text class="s" x="685" y="236" text-anchor="middle">optional live LLM bridge</text>
+
+<rect class="b" x="850" y="120" width="190" height="150" rx="12"/>
+<text class="t bt" x="945" y="156" text-anchor="middle">FleetPy</text>
+<text class="s" x="945" y="182" text-anchor="middle">one simulation per run</text>
+<text class="s" x="945" y="200" text-anchor="middle">src/ · ConstantConfig</text>
+<text class="s" x="945" y="218" text-anchor="middle">→ ImmediateDecisions</text>
+<text class="s" x="945" y="236" text-anchor="middle">Simulation.run()</text>
+
+<rect class="w" x="1090" y="120" width="170" height="150" rx="12"/>
+<text class="t" x="1175" y="156" text-anchor="middle">Run folder</text>
+<text class="s" x="1175" y="182" text-anchor="middle">results/&lt;study&gt;/&lt;run&gt;/</text>
+<text class="s" x="1175" y="200" text-anchor="middle">user + vehicle stats</text>
+<text class="s" x="1175" y="218" text-anchor="middle">standard_eval.csv</text>
+<text class="s" x="1175" y="236" text-anchor="middle">4-0_* policy logs</text>
+
+<path class="ar" d="M220 195 H268" marker-end="url(#ah)"/><text class="lab" x="244" y="187" text-anchor="middle">names</text>
+<path class="ar" d="M520 195 H568" marker-end="url(#ah)"/><text class="lab" x="544" y="187" text-anchor="middle">runs</text>
+<path class="ar" d="M800 195 H848" marker-end="url(#ah)"/><text class="lab" x="824" y="187" text-anchor="middle">params</text>
+<path class="ar" d="M1040 195 H1088" marker-end="url(#ah)"/><text class="lab" x="1064" y="187" text-anchor="middle">writes</text>
+
+<rect class="w" x="570" y="320" width="230" height="70" rx="12"/>
+<text class="t" x="685" y="348" text-anchor="middle" style="font-size:14px">Provenance</text>
+<text class="s" x="685" y="368" text-anchor="middle">results/&lt;study&gt;/configs/&lt;run&gt;.yaml</text>
+<path class="ar" d="M685 270 V318" marker-end="url(#ah)"/><text class="lab" x="693" y="300">params + sha256 per layer</text>
+
+<rect class="g" x="850" y="320" width="190" height="70" rx="12"/>
+<text class="t gt" x="945" y="348" text-anchor="middle" style="font-size:14px">data/</text>
+<text class="s" x="945" y="368" text-anchor="middle">network, demand, models…</text>
+<path class="ar" d="M945 318 V272" marker-end="url(#ah)"/><text class="lab" x="953" y="300">reads</text>
+
+<rect class="w" x="1090" y="320" width="170" height="70" rx="12" style="stroke-dasharray:5 4"/>
+<text class="t" x="1175" y="348" text-anchor="middle" style="font-size:14px">keep_old</text>
+<text class="s" x="1175" y="368" text-anchor="middle">skip if final_state.csv</text>
+<path class="ar dash" d="M1175 318 V272" marker-end="url(#ah)"/>
+</svg>
+</div>
+<figcaption>The scenario is the only file you normally write for a new experiment; everything else is reused. Every run's exact parameters and the hash of each layer file are saved before it starts, so a result can always be traced back to the configuration that made it.</figcaption>
+</figure>
+</section>
+
+<section class="band">
+<h2>Which layer pulls in which data file</h2>
+<p>Layers hold parameters; most of the weight is in the files those parameters point at. This repository uses a flat <code>data/</code> layout, so <code>network_name</code> and <code>demand_name</code> are labels only: the files are found by folder, and <code>rq_file</code> picks the request file.</p>
+<figure>
+<div class="scroll">
+<svg class="d" id="dep" viewBox="0 0 1240 520" role="img" aria-label="Dependency map from nine config layers to data files. base reads the network files and the 63-zone system. events picks the request file in data/demand and, for the hybrid forecaster, the event requests in data/events. fleet reads the vehicle type and initial positions. forecaster reads the XGBoost models and, for the oracle variant only, the true event file. The event controller layer reads the event processing configs and the fare table. stream reads a scenario JSON in experiments/streams. demand, repositioning and execution read no files."></svg>
+</div>
+<figcaption>Solid lines are always read when the layer is used; dashed lines only by one variant (the hybrid forecaster's event requests, the full-information oracle's true event). <code>demand</code>, <code>repositioning</code> and <code>execution</code> point at no files: they are pure parameters.</figcaption>
+</figure>
+</section>
+
+<section class="band">
+<h2>What each layer owns</h2>
+<p>The one-home rule: if two layers in the same scenario set the same key, <code>compose.py</code> stops with an error naming both. A layer can <code>extends:</code> a sibling to change a few keys, so variants stay short.</p>
+<div class="scroll">
+<table class="stack lay">
+<thead><tr><th>Layer</th><th>Parameters it owns</th><th>Files available now</th></tr></thead>
+<tbody id="layers"></tbody>
+</table>
+</div>
+</section>
+
+<section class="band">
+<h2>One scenario, eight runs</h2>
+<p><code>event_share50_quick.yaml</code> fixes five layers (base_1500_2100, demand, fleet, the controller, the midtown share-50 event) and varies three, two options each: <code>stream</code> × <code>repositioning</code> × <code>forecaster</code>. Names follow <code>{stream}_{repositioning}_{forecaster}</code>, built from each layer's <code>_meta.tag</code>.</p>
+<div class="grid8" id="runs"></div>
+<p style="margin-top:14px;font-size:14px;color:var(--mute)">Highlighted: the four runs reported in <code>experiments/README.md</code>, selected with <code>--only</code>. Dashed: composed but not meaningful, because the oracle forecaster is not meant for the controller-informed method. The full product always expands, so pick runs with <code>--only</code>.</p>
+</section>
+
+<section class="band">
+<h2>The data files we depend on</h2>
+<div class="scroll">
+<table class="stack files">
+<thead><tr><th>File</th><th>Size</th><th>What it is</th><th>Read through</th></tr></thead>
+<tbody id="files"></tbody>
+</table>
+</div>
+<p style="margin-top:14px;font-size:14px;color:var(--mute)"><code>data/demand/</code> is 674 MB because it also holds other days, sample rates and reservation variants that no current layer uses.</p>
+</section>
+
+<section class="band">
+<h2>Running one experiment</h2>
+<div id="cmds"></div>
+<ul class="notes">
+<li><strong>Re-running:</strong> with <code>keep_old: true</code>, a run whose folder already has <code>final_state.csv</code> is skipped silently. Move or delete the old folder first.</li>
+<li><strong>Run names must be unique</strong> within a scenario, or composing fails. Add the varied layer's tag to the name template.</li>
+<li><strong>Making event riders:</strong> <code>tools/add_event_riders.py</code> writes a new request file (and a <code>_riders.csv</code> list) from a stream JSON, using either the fitted uplift or the taxi-share rule. Its <code>--event-scale</code> and <code>--taxi-share</code> must match the forecaster layer, so riders and forecast agree.</li>
+<li><strong>Live LLM mode:</strong> <code>--llm-provider gemini</code> starts a bridge that runs the event generator and ingestor on FleetPy's clock. It is driven by command-line flags (<code>--llm-usage</code>, <code>--gen-config</code>, <code>--ingestor-config</code>, <code>--debug</code>…), not by layers, so those choices are not in the saved provenance file.</li>
+</ul>
+</section>
+</main>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* dependency map */
+const L=[["base.yaml","simulator, network, traffic, zones, rules","b"],["demand/","which day, forecaster date","b"],["events/","rq_file: the request file","g"],["fleet/","200 vehicles, start positions","b"],["forecaster/","op_fc_type, model, scales, event rule","p"],["repositioning/","policy, timestep, surge knobs","p"],["event controller/","op_event_*: policy, pricer, cost","p"],["stream/","what gets reported (threat model)","g"],["execution/","parallelism, logging, keep_old","b"]];
+const D=[["data/networks/","nodes, edges, travel-time + distance matrices, hourly factor"],["data/zones/","63 taxi zones ↔ network nodes"],["data/demand/","2018-11-12_sample_5_1*.csv request files"],["data/events/","event requests (hybrid), true_event.csv (oracle)"],["data/vehicles/ + initial_states/","vehicle type; fleet200_uniform_zones_seed0"],["data/models/xgboost/","lower / median / upper models, event_uplift"],["event_processing/","ingestor JSON, generator config.txt"],["data/fare/fare.csv","mean fare per zone (controller's cost)"],["experiments/streams/","*.json: true and fake events, error specs"]];
+const E=[[0,0],[0,1],[2,2],[2,3,1],[3,4],[4,5],[4,3,1],[6,6],[6,7],[7,8]];
+const H=46,G=10,Y=i=>14+i*(H+G),LX=20,LW=400,DX=640,DW=580;
+let h='<defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrhead" d="M0,0 L10,5 L0,10 z"/></marker></defs>';
+h+=E.map(([a,b,d])=>{const y1=Y(a)+H/2,y2=Y(b)+H/2;return `<path class="ar${d?' dash':''}" d="M${LX+LW} ${y1} C${LX+LW+110} ${y1} ${DX-110} ${y2} ${DX-2} ${y2}" marker-end="url(#ah3)"/>`}).join('');
+h+=L.map((l,i)=>`<rect class="${l[2]}" x="${LX}" y="${Y(i)}" width="${LW}" height="${H}" rx="10"/><text class="t ${l[2]}t" x="${LX+14}" y="${Y(i)+28}" style="font-size:14px">${esc(l[0])}</text><text class="s" x="${LX+LW-14}" y="${Y(i)+28}" text-anchor="end">${esc(l[1])}</text>`).join('');
+h+=D.map((d,i)=>`<rect class="w" x="${DX}" y="${Y(i)}" width="${DW}" height="${H}" rx="10"/><text class="t" x="${DX+14}" y="${Y(i)+28}" style="font-size:14px">${esc(d[0])}</text><text class="s" x="${DX+DW-14}" y="${Y(i)+28}" text-anchor="end">${esc(d[1])}</text>`).join('');
+document.getElementById('dep').innerHTML=h;
+
+/* layer table */
+const T=[["base.yaml","sim_env, network_type, network_name, nw_dynamic_f, zone_system_name, start/end_time, time_step, random_seed, op_module, wait and detour limits, boarding time, fares, objective",[["base"],["base_1500_2100","15:00–21:00 only"]]],
+["demand/","demand_name, op_forecast_start_date",[["monday_2018-11-12"]]],
+["events/","rq_file, op_forecast_event_requests_path (hybrid only)",[["none_sample5","no event"],["midtown_1800_200","+200 riders"],["flatiron_1800_200","+200 riders"],["midtown_1800_share50","+383 riders, taxi-share rule"]]],
+["fleet/","op_fleet_composition, initial_state_scenario",[["fleet200_uniform"]]],
+["policy_configs/forecaster/","op_fc_type, op_temporal_resolution, op_forecast_model_path, quantile, scale, event scale and event model, oracle path",[["xgboost_event","controller-fed"],["xgboost_event_x2"],["xgboost_event_share50"],["xgboost_event_share50_oracle","full info"],["xgboost_upper","90th pct"],["xgboost_gaussian_event","hybrid oracle"],["xgboost_gaussian_event_x2"]]],
+["policy_configs/repositioning/","op_repo_method, op_repo_timestep, op_repo_horizons, op_repo_lock, op_responsive_*, op_surge_*",[["greedy_15"],["surge_reservation_5"],["surge_reservation_15"],["event_informed_surge_5","full system"]]],
+["policy_configs/event_verification_controller/","op_event_policy, commit_rule, pricer, pricer_slots, check_cost, timestep, module dir, ingestor config",[["decision_aware"]]],
+["stream/","op_event_source, op_event_scenario_path",[["midtown_accept","clean reports"],["midtown_adversarial","+ fake MSG event"]]],
+["execution/","n_parallel_sim, n_cpu_per_sim, evaluate, log_level, keep_old",[["sequential"]]]];
+document.getElementById('layers').innerHTML=T.map(([n,k,o])=>`<tr><td><code>${esc(n)}</code></td><td>${esc(k)}</td><td>${o.map(([a,b])=>`<span class="tag">${esc(a)}${b?` · ${esc(b)}`:''}</span>`).join('')}</td></tr>`).join('');
+
+/* runs */
+const R=[];for(const s of ["accept","adversarial"])for(const r of ["reservation5","informed5"])for(const f of ["share50","oracle50"])R.push([s,r,f]);
+const why={"accept_reservation5_share50":"no event information","accept_informed5_share50":"controller informs the forecast","accept_reservation5_oracle50":"full information","adversarial_informed5_share50":"controller + fake event"};
+document.getElementById('runs').innerHTML=R.map(([s,r,f])=>{const n=`${s}_${r}_${f}`,on=why[n],off=r==="informed5"&&f==="oracle50";
+ return `<div class="run${on?' on':''}${off?' off':''}"><b>${esc(n)}</b><span>${esc(on||(off?'oracle + controller: not meaningful':'composed, not reported'))}</span></div>`}).join('');
+
+/* data files */
+const F=[["data/networks/nn_fastest_tt.npz","37 MB","Node-to-node fastest travel times","base: network_type NetworkTTMatrix"],
+["data/networks/nn_fastest_distance.npz","89 MB","Node-to-node distances for those routes","base"],
+["data/networks/nodes.csv, edges.csv","0.4 MB","Manhattan road graph","base"],
+["data/networks/2018-11-12_mean_tt_factor_hourly.csv","57 B","Hourly travel-time factor, fixed by design","base: nw_dynamic_f"],
+["data/zones/","48 KB","63 taxi zones: node ↔ zone, one centroid each","base: zone_system_name"],
+["data/demand/2018-11-12_sample_5_1.csv","10,700 rows","5% sample of the day's trips: time, origin and destination node","events: rq_file"],
+["…_event_midtown|flatiron_1800_20min_seed0.csv","10,900 rows","Sample + 200 event riders, 18:00–18:20","events: rq_file"],
+["…_midtown_share50.csv (+ _riders.csv)","11,083 rows","Sample + 383 riders from the taxi-share rule","events: rq_file; made by add_event_riders.py"],
+["data/events/surge_x2/*_added_requests.csv","200 rows each","The added riders alone, for the hybrid forecaster's oracle","events: op_forecast_event_requests_path"],
+["data/events/midtown_share50/true_event.csv","1 row","Midtown event, 15,000 people, start 16:00","forecaster (oracle): op_forecast_events_path"],
+["data/models/xgboost/","31 MB","Lower, median, upper demand models; event_uplift.json; metadata","forecaster: op_forecast_model_path"],
+["data/vehicles/single_user_vehtype.csv","5 rows","One passenger seat; vehicle cost assumptions","fleet: op_fleet_composition"],
+["data/initial_states/fleet200_uniform_zones_seed0/","200 vehicles","Start node of every vehicle, spread over the zones","fleet: initial_state_scenario"],
+["data/fare/fare.csv","63 rows","Mean fare per taxi zone","event controller (unmet-demand cost)"],
+["event_processing/file_event_ingestor_config.json","72 lines","Ingestor thresholds and LLM settings","event controller: op_event_ingestor_config"],
+["experiments/streams/midtown_1800_*.json","2 files","Events, error specs, fake campaigns, controller budget","stream: op_event_scenario_path"]];
+document.getElementById('files').innerHTML=F.map(r=>`<tr><td><code>${esc(r[0])}</code></td><td class="n">${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[3])}</td></tr>`).join('');
+
+/* commands */
+const C=[["Check what a scenario will run, without running it","python experiments/run.py experiments/scenarios/event_share50_quick.yaml --dry-run"],
+["Run one combination","python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only accept_informed5_share50"],
+["Run every combination in a scenario","python experiments/run.py experiments/scenarios/surge_x2.yaml"],
+["Make a request file with event riders","python experiments/tools/add_event_riders.py --event experiments/streams/midtown_1800_accept.json --taxi-share 0.5 --event-scale 0.05 --departure-min 60 --out-suffix midtown_share50"]];
+const box=document.getElementById('cmds');
+box.innerHTML=C.map(([c,x],i)=>`<div class="cmd"><div class="cap"><span>${esc(c)}</span><button type="button" data-i="${i}">Copy</button></div><pre><code>${esc(x)}</code></pre></div>`).join('');
+box.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;try{await navigator.clipboard.writeText(C[+b.dataset.i][1]);b.textContent='Copied'}catch(_){b.textContent='Select and copy'}setTimeout(()=>b.textContent='Copy',1600)});
+}
+</script>
+</body>
+</html>
