@@ -1,0 +1,5 @@
+# Full-information reference: xgboost_event_share50 told the true midtown event in advance
+# (what the controller would hand over with perfect information). Not for the event-aware methods.
+extends: xgboost_event_share50
+_meta: {tag: oracle50}
+op_forecast_events_path: ${data}/events/midtown_share50/true_event.csv

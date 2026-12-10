@@ -1,0 +1,4 @@
+# Threat model: the real midtown event plus a coordinated fake at Madison Square Garden.
+_meta: {tag: adversarial}
+op_event_source: scenario
+op_event_scenario_path: ${root}/experiments/streams/midtown_1800_adversarial.json

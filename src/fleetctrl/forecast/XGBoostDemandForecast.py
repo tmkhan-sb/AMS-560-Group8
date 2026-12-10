@@ -20,6 +20,17 @@ demand sample fraction of the request file (e.g. 0.05 for a 5% sample).
 op_forecast_event_scale (default: op_forecast_scale) scales only the event part
 when the model has an event table; match it to add_event_riders.py --event-scale.
 
+Event demand model (op_forecast_event_model):
+  uplift      (default) the fitted event uplift of the model (extra trips per hour from one hour before the
+              event's start to four hours after), keyed on the start hour.
+  taxi_share  a fixed share of attendees take a taxi when the event ends (team heuristic):
+              riders = expected_attendance x op_forecast_event_taxi_share (default 0.5) x op_forecast_event_scale,
+              departing from the event's zone, spread evenly over op_forecast_event_departure_min minutes
+              (default 60) after the end. End = start_time + op_forecast_event_duration_h (default 2.0, the
+              controller's event_duration_h), unless the record has an end_time. The background stays the
+              XGBoost prediction without events. Use the same rule for the injected riders
+              (experiments/tools/add_event_riders.py --taxi-share).
+
 Optional event CSV (op_forecast_events_path): start_time, location_id (TLC),
 expected_attendance. Relative paths resolve against FleetPy's main directory.
 Model directory (op_forecast_model_path): model_{lower,median,upper}.json and
@@ -40,7 +51,8 @@ INPUT_PARAMETERS_XGBoostDemandForecast = {
     "inherit": "ForecastZoneSystemBase",
     "input_parameters_mandatory": ["op_temporal_resolution", "op_forecast_model_path", "op_forecast_start_date"],
     "input_parameters_optional": ["op_forecast_quantile", "op_forecast_events_path", "op_forecast_scale",
-                                  "op_forecast_event_scale",
+                                  "op_forecast_event_scale", "op_forecast_event_model", "op_forecast_event_taxi_share",
+                                  "op_forecast_event_duration_h", "op_forecast_event_departure_min",
                                   "op_forecast_dest_smoothing", "op_forecast_lookback", "op_forecast_seed"],
     "mandatory_modules": [], "optional_modules": [],
 }
@@ -73,6 +85,18 @@ class XGBoostDemandForecast(ZoneForecastAdapter):
         self._counterfactual = {}
         self._dest_share = None
         self._attendance = {}
+        self.event_model = str(operator_attributes.get("op_forecast_event_model") or "uplift").lower()
+        if self.event_model not in ("uplift", "taxi_share"):
+            raise ValueError("op_forecast_event_model must be 'uplift' or 'taxi_share'")
+        self.taxi_share = float(operator_attributes.get("op_forecast_event_taxi_share", 0.5))
+        self.event_duration = pd.Timedelta(hours=float(operator_attributes.get("op_forecast_event_duration_h", 2.0)))
+        self.departure_window = 60.0 * float(operator_attributes.get("op_forecast_event_departure_min", 60.0))
+        if not (0 <= self.taxi_share <= 1) or self.departure_window <= 0:
+            raise ValueError("op_forecast_event_taxi_share must be in [0, 1] and the departure window positive")
+        self._tlc_index = {}
+        for i, tlc in enumerate(self.tlc_ids):
+            self._tlc_index.setdefault(int(tlc), []).append(i)
+        self._event_records = []
         events = operator_attributes.get("op_forecast_events_path")
         if events:
             path = Path(events)
@@ -104,7 +128,8 @@ class XGBoostDemandForecast(ZoneForecastAdapter):
     def set_events(self, events):
         """Replace the event table (DataFrame or records: start_time, location_id,
         expected_attendance). Use this to feed an updated event belief mid-run."""
-        self._attendance = attendance_table(events)
+        self._event_records = self._share_records(events) if self.event_model == "taxi_share" else []
+        self._attendance = {} if self.event_model == "taxi_share" else attendance_table(events)
         self._hourly.clear()
 
     def get_departure_forecasts_for_events(self, t0, t1, events):
@@ -115,7 +140,8 @@ class XGBoostDemandForecast(ZoneForecastAdapter):
             raise RuntimeError("Call time_trigger(as_of) before querying forecasts")
         if not np.isfinite([t0, t1]).all() or t0 < self.now or t1 < t0:
             raise ValueError("Expected a future interval t1 >= t0 >= as_of")
-        attendance = attendance_table(events)
+        records = self._share_records(events) if self.event_model == "taxi_share" else []
+        attendance = {} if self.event_model == "taxi_share" else attendance_table(events)
         key = frozenset(attendance.items())
         cache = self._counterfactual
         total = np.zeros(len(self.zone_ids))
@@ -129,7 +155,39 @@ class XGBoostDemandForecast(ZoneForecastAdapter):
                 self.inference_count += 1
             total += cache[(hour_index, key)] * ((end - start) / HOUR)
             start = end
+        total += self._share_departures(t0, t1, records)
         return dict(zip(self.zone_ids, map(float, total * self.output_scale)))
+
+    # ------------------------------------------------------- taxi-share events
+    def _share_records(self, events):
+        """[(departure_start_s, tlc_zone, riders before output_scale)] for op_forecast_event_model taxi_share."""
+        frame = pd.DataFrame(events)
+        if frame.empty:
+            return []
+        missing = {"start_time", "location_id", "expected_attendance"} - set(frame.columns)
+        if missing:
+            raise ValueError(f"Event table lacks columns {sorted(missing)}")
+        out = []
+        for _, row in frame.iterrows():
+            attendance = float(row["expected_attendance"])
+            if not np.isfinite(attendance) or attendance < 0:
+                raise ValueError("Event attendance must be finite and nonnegative")
+            end = (pd.Timestamp(row["end_time"]) if "end_time" in frame.columns and pd.notna(row.get("end_time"))
+                   else pd.Timestamp(row["start_time"]) + self.event_duration)
+            out.append(((end - self.start_date).total_seconds(), int(row["location_id"]),
+                        attendance * self.taxi_share * self._event_ratio))
+        return out
+
+    def _share_departures(self, t0, t1, records):
+        """Event departures over [t0, t1] (before output_scale): each event's riders leave its zone evenly
+        over the departure window after its end."""
+        total = np.zeros(len(self.zone_ids))
+        for leave, tlc, riders in records:
+            overlap = max(0.0, min(t1, leave + self.departure_window) - max(t0, leave))
+            zones = self._tlc_index.get(tlc)
+            if overlap > 0 and zones:
+                total[zones] += riders * overlap / self.departure_window / len(zones)
+        return total
 
     # ----------------------------------------------------------- observations
     def register_new_request(self, sim_time, plan_request):
@@ -182,6 +240,8 @@ class XGBoostDemandForecast(ZoneForecastAdapter):
             end = min(t1, (hour_index + 1) * HOUR)
             total += self._hour_pickups(hour_index) * ((end - start) / HOUR)
             start = end
+        if self._event_records:
+            total += self._share_departures(t0, t1, self._event_records)
         return total
 
     def _destination_shares(self):

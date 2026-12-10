@@ -1,0 +1,15 @@
+{
+  "_doc": "The real Midtown Center event (TLC 161, ends 18:00) plus a coordinated bot campaign about a fake concert at Madison Square Garden (TLC 186, 18:15): social media only, with spam bursts. The controller should verify the fake, get no, and keep the fleet away from it.",
+  "events": [
+    {"event_id": "midtown", "event_type": "concert", "location": 161, "end_time": "18:00", "magnitude": 15000},
+    {"event_id": "bot_campaign", "event_type": "concert", "location": 186, "end_time": "18:15", "magnitude": 15000,
+     "fake": true, "thin": 1, "error_spec": "magnitude/large/spam"}
+  ],
+  "error_spec": null,
+  "seed": 0,
+  "stream_hours": 3,
+  "event_duration_h": 2.0,
+  "cost_per_mile": 1.0,
+  "corroboration": {"social_only_cap": 0.55},
+  "controller": {"budget_per_step": 1, "budget_total": 6, "risk_tolerance": 0.5}
+}

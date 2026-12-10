@@ -1,0 +1,4 @@
+# Threat model: the real midtown event, cleanly reported.
+_meta: {tag: accept}
+op_event_source: scenario
+op_event_scenario_path: ${root}/experiments/streams/midtown_1800_accept.json

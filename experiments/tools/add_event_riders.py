@@ -17,6 +17,9 @@ that hour. Each rider:
   * origin: a random network node of a FleetPy zone mapped to the event's TLC zone,
   * destination: the destination of a random base-file request that starts in the same
     zone (any base request if there are none).
+With --taxi-share s (team heuristic, matches XGBoostDemandForecast op_forecast_event_model: taxi_share) the
+event instead adds Poisson(attendance x s x --event-scale) riders, request times uniform over the
+--departure-min minutes (default 60) after the event's end.
 Writes <base>_<suffix>.csv to --out-dir (default data/demand; same columns, new request IDs
 above the base file's maximum) and <base>_<suffix>_riders.csv listing only the added riders,
 with the index of the event that produced each rider. The base file is not changed.
@@ -76,9 +79,11 @@ def add_riders(base, nodes_by_zone, tlc_zone, crosswalk, per_hour, rng, next_id)
     from_zone = base[base.start.isin(origins)]
     pool = (from_zone if len(from_zone) else base).end.to_numpy()
     rows = []
-    for hour, mean in sorted(per_hour.items()):
+    # per_hour: {hour: mean} (uplift) or {(t_start, t_end): mean} (taxi share), times in s since midnight
+    intervals = sorted(((h * 3600, (h + 1) * 3600) if not isinstance(h, tuple) else h, m) for h, m in per_hour.items())
+    for (t_start, t_end), mean in intervals:
         for _ in range(rng.poisson(mean)):
-            rows.append(dict(request_id=next_id, rq_time=int(hour * 3600 + rng.integers(0, 3600)),
+            rows.append(dict(request_id=next_id, rq_time=int(t_start + rng.integers(0, t_end - t_start)),
                              start=int(rng.choice(origins)), end=int(rng.choice(pool))))
             next_id += 1
     riders = pd.DataFrame(rows, columns=["request_id", "rq_time", "start", "end"])
@@ -92,6 +97,9 @@ def main(argv=None):
     p.add_argument("--date", default="2018-11-12", help="date of sim_time 0")
     p.add_argument("--event-scale", type=float, default=0.05,
                    help="fraction of the events' real extra trips to add (0.05 = same as a 5%% sample)")
+    p.add_argument("--taxi-share", type=float, default=None,
+                   help="share of attendees taking a taxi after the end (e.g. 0.5); default: the fitted uplift")
+    p.add_argument("--departure-min", type=float, default=60.0, help="with --taxi-share: minutes over which they leave")
     p.add_argument("--model", default=str(MODEL))
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out-suffix", required=True)
@@ -102,9 +110,16 @@ def main(argv=None):
 
     date = pd.Timestamp(args.date).normalize()
     events = events_from_json(args.event, date)
-    table = XGBoostDemandModel.load(args.model).uplift
-    if table is None:
-        p.error("The model folder has no event_uplift.json")
+    spec = json.loads(Path(args.event).read_text())
+    durations = [float(e.get("event_duration_h", spec.get("event_duration_h", 2.0))) for e in spec["events"]]
+    if args.taxi_share is not None:
+        if not 0 <= args.taxi_share <= 1 or args.departure_min <= 0:
+            p.error("--taxi-share must be in [0, 1] and --departure-min positive")
+        table = None
+    else:
+        table = XGBoostDemandModel.load(args.model).uplift
+        if table is None:
+            p.error("The model folder has no event_uplift.json")
 
     base = pd.read_csv(DEMAND / args.base)
     node_zone = pd.read_csv(ZONES / "node_zone_info.csv")
@@ -116,11 +131,16 @@ def main(argv=None):
     next_id = int(base.request_id.max()) + 1
     added = []
     for k, (tlc_zone, start, attendance) in enumerate(events):
-        per_hour = expected_riders_per_hour(table, attendance, start, date, args.event_scale)
+        if args.taxi_share is not None:
+            leave = (start + pd.Timedelta(hours=durations[k]) - date).total_seconds()
+            per_hour = {(int(leave), int(leave + 60 * args.departure_min)):
+                        attendance * args.taxi_share * args.event_scale}
+        else:
+            per_hour = expected_riders_per_hour(table, attendance, start, date, args.event_scale)
         riders, next_id = add_riders(base, nodes_by_zone, tlc_zone, crosswalk, per_hour, rng, next_id)
         added.append(riders.assign(event_index=k))
         print(f"Event {k}: TLC zone {tlc_zone}, start {start}, attendance {attendance:,.0f} -> {len(riders)} riders; "
-              f"expected by hour {({f'{h:02d}:00': round(m, 2) for h, m in per_hour.items()})}")
+              f"expected {({(f'{h:02d}:00' if not isinstance(h, tuple) else f'{h[0] // 3600:02d}:{h[0] % 3600 // 60:02d}+{(h[1] - h[0]) // 60}min'): round(m, 2) for h, m in per_hour.items()})}")
     riders = pd.concat(added, ignore_index=True)
 
     out_dir = Path(args.out_dir)

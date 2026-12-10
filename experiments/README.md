@@ -26,8 +26,6 @@ between experiments, we keep it in small **layers**. Each layer covers one aspec
 python experiments/run.py experiments/scenarios/surge_x2.yaml --dry-run              # print the composed configs, run nothing
 python experiments/run.py experiments/scenarios/surge_x2.yaml                        # run all combinations
 python experiments/run.py experiments/scenarios/surge_x2.yaml --only midtown_reservation5   # runs whose name contains the text
-
-python experiments/run.py experiments/scenarios/surge_x2.yaml --llm-provider gemini (LLM usage)
 ```
 
 Outputs go to `results/<study>/<run>/`. The exact parameters of each run, plus a sha256 hash of every layer
@@ -99,12 +97,104 @@ delete old results to rerun a simulation.
 | Test runner | `experiments/` (scenarios + `run.py`) | Works. Needs stream, LLM and evaluation layers. |
 | Event truth database | `database/messages_input.csv`, `messages_ground_truth.csv`, `generate_event_database.py` | Data only; nothing reads it yet |
 | Event generator | `event_processing/event_stream_generator.py` | Works, but makes its own truth from a scenario JSON (in-memory) |
-| Event processing and management (+ LLM processor) | `event_processing/event_ingestor.py`, `llm_backend.py`, `run_remote.py` | Works with the regex/mock extractor. The LLM link goes through `run_system.py`, which is **not ported**. |
+| Event processing and management (+ LLM processor) | `event_processing/event_ingestor.py`, `llm_backend.py`, `run_remote.py` | Works with the regex/mock extractor. **LLM link fixed (D.1):** `op_event_llm_backend` + `op_event_llm_url`, no `run_system.py` needed |
 | XGBoost forecaster | `src/fleetctrl/forecast/XGBoostDemandForecast.py` | Works; supports what-if event tables |
-| Event-aware verification controller (+ OptimizerRT) | `src/fleetctrl/repositioning/event_aware_policy.py` (controller, `TransportOptimizer`), `EventAwareRepositioning.py` (FleetPy adapter) | Works, but it **moves vehicles itself** instead of informing the surge repositioner |
-| Surge repositioner | `src/fleetctrl/repositioning/ReservedSurgeRepositioning.py` | Works; reads demand only from the forecaster |
+| Event-aware verification controller (+ OptimizerRT) | `src/fleetctrl/event_control/EventVerificationController.py` (helper: ingestor, beliefs, verify, logging), `src/fleetctrl/repositioning/event_aware_policy.py` (controller), `optimizer_rt_pricer.py` (regret pricing), `EventInformedSurgeRepositioning.py` (feeds the surge repositioner), `EventAwareRepositioning.py` (comparison: controller moves taxis) | **Done (B).** Informs the surge repositioner through the forecaster; see "Verification controller integration" below |
+| Surge repositioner | `src/fleetctrl/repositioning/ReservedSurgeRepositioning.py` | Works, unchanged; with `EventInformedSurgeRepositioning` its forecast includes the controller's believed events |
 | FleetPy simulator | `src/` | Works |
 | Metrics vs baseline | `standard_eval.csv` per run; dashboards in the original repo | No evaluation layer or comparison script in AMS-560-Group8 yet |
+
+### Verification controller integration (done)
+
+**Data flow, one way.** Each controller step (`op_event_timestep`, default 900 s):
+
+```
+reports up to now -> ingestor (regex or LLM) -> beliefs per event (exists, location, end time, size)
+  -> controller: filters (size < 200 ignored; size > capacity capped, rejected only if existence is weak;
+                 social-only belief capped at 0.55)
+              -> verify an attribute or existence when its value of information > check cost ($6.25),
+                 answered by the trusted source (the generator's truth), then re-plan
+              -> commitment w in {0, 1/4, 1/2, 1} by minimum expected regret, priced with OptimizerRT
+                 (events more than 90 min ahead are deferred)
+              -> stop-tracking flag for dropped / over events (sent to the ingestor)
+  -> forecaster.set_events([{start_time, location_id, expected_attendance = magnitude * w}])
+  -> ReservedSurgeRepositioning plans on get_trip_departure_forecasts() (every op_repo_timestep) -> FleetPy
+```
+
+The helper is `src/fleetctrl/event_control/EventVerificationController.py` (`controller_step`); the
+repositioning methods below only call it. Nothing flows back from the surge repositioner to the controller. OptimizerRT stays inside the controller: it
+prices regret (what-if plans for each belief and its alternatives); its vehicle moves are not dispatched.
+
+**Repositioning methods**
+
+| Method (layer) | What moves the taxis | Use |
+|---|---|---|
+| `ReservedSurgeRepositioning` (`surge_reservation_5`) | Surge Reservation, no event information | baseline |
+| `EventInformedSurgeRepositioning` (`event_informed_surge_5`) | Surge Reservation on the controller-informed forecast | **the full system (default)** |
+| `EventInformedGreedyRepositioning` (`event_informed_greedy_15`) | Greedy on the controller-informed forecast | comparison |
+| `EventAwareRepositioning` (`event_aware_15`) | the controller's own OptimizerRT plan | comparison (old setup) |
+
+All need `policy_configs/forecaster/xgboost_event` (or `_x2`): `XGBoostDemandForecast`, no event oracle.
+
+**Layers**
+
+- `policy_configs/event_verification_controller/decision_aware.yaml`: `op_event_*` only (policy, commit rule,
+  pricer, `op_event_pricer_slots: all | peak`, check cost, controller step, module dir).
+- `stream/*.yaml`: the threat model, `op_event_scenario_path` to a JSON in `experiments/streams/`
+  (events, `error_spec`, fake events). Same riders (`events/` layer) across streams, so only the information changes.
+- LLM: add `op_event_llm_backend: colab | ollama | vllm | claude` and `op_event_llm_url` (and optionally
+  `op_event_llm_model`, `op_event_llm_usage`) to an `event_processing/` layer. One test call is made at
+  start-up, so a dead link fails before the run.
+
+**Run**
+
+```bash
+python experiments/run.py experiments/scenarios/event_integration_quick.yaml   # 15:00-21:00, 4 runs
+python experiments/run.py experiments/scenarios/event_integration.yaml         # full day
+```
+
+**Outputs** (per run, besides FleetPy's): `4-0_event_beliefs.csv` (belief, stakes, commitment per event and
+step), `4-0_event_signals.csv` (verify / accept / drop / stop-tracking), `4-0_event_handoff.csv` (desired demand
+per zone), `4-0_event_forecast_table.csv` (the event table handed to the forecaster), `4-0_event_decisions.csv`.
+
+**Still open:** C (`database_truth.py`: database -> stream JSON), E (evaluation layer and comparison script),
+and running the LLM backends end to end.
+
+### Midtown event test with the 50% taxi rule
+
+One 15,000-attendee event at Midtown Center (TLC zone 161) ending at 18:00. Event riders = attendance x 0.5
+(taxi share) x 0.05 (demand sample) = 375 expected, 383 drawn, departing uniformly over the hour after the end.
+The forecaster uses the same rule, so injected riders and forecast agree.
+
+**What was added**
+- `XGBoostDemandForecast`: `op_forecast_event_model: uplift (default) | taxi_share`, with
+  `op_forecast_event_taxi_share` (0.5), `op_forecast_event_duration_h` (2.0), `op_forecast_event_departure_min` (60).
+  `uplift` behaves exactly as before.
+- `tools/add_event_riders.py`: `--taxi-share` and `--departure-min` (default output unchanged).
+- Data: `data/demand/2018-11-12_sample_5_1_midtown_share50.csv` (+ `_riders.csv`), `data/events/midtown_share50/true_event.csv`.
+- Layers: `base_1500_2100`, `events/midtown_1800_share50`, `forecaster/xgboost_event_share50` (+ `_oracle`),
+  `stream/midtown_accept`, `stream/midtown_adversarial` (adds a fake MSG campaign, zone 186, 18:15).
+- Scenario: `scenarios/event_share50_quick.yaml` (15:00-21:00, 200 vehicles).
+
+**Run** (the four reported runs)
+
+```bash
+python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only accept_reservation5_share50     # no event info
+python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only accept_informed5_share50        # controller
+python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only accept_reservation5_oracle50    # full info
+python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only adversarial_informed5_share50   # controller + fake event
+```
+
+**Results** (one seed, regex extractor)
+
+| Setup | Event riders served | Other riders served |
+|---|---|---|
+| No event information | 27.2% (104/383) | 91.5% |
+| Verification controller | 54.0% (207) | 84.8% |
+| Full information | 54.3% (208) | 85.1% |
+| Controller + fake MSG campaign | 51.7% (198) | 84.9% |
+
+The fake event was verified at 17:45 and dropped at 18:00. Next: more seeds and an LLM run.
 
 ### A. Forecaster: drop the hybrid, use `XGBoostDemandForecast`
 

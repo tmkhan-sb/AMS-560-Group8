@@ -1,0 +1,9 @@
+# xgboost_event_x2 with the team's taxi-share event rule: a believed event adds
+# attendance x 0.5 x op_forecast_event_scale riders over the hour after its end
+# (the same rule as the injected riders of events/midtown_1800_share50).
+extends: xgboost_event_x2
+_meta: {tag: share50}
+op_forecast_event_model: taxi_share
+op_forecast_event_taxi_share: 0.5
+op_forecast_event_duration_h: 2.0
+op_forecast_event_departure_min: 60

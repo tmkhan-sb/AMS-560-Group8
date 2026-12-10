@@ -1,0 +1,5 @@
+# base, simulated 15:00-21:00 only (quick integration checks around the 18:00 events).
+extends: base
+_meta: {tag: base1521}
+start_time: 54000
+end_time: 75600

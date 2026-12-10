@@ -1,0 +1,5 @@
+# The midtown event (TLC 161, 15,000 people, ends 18:00) with riders from the team's taxi-share rule:
+# 50% of attendees x 5% sample = 375 expected riders, leaving over the hour after the end
+# (experiments/tools/add_event_riders.py --taxi-share 0.5 --event-scale 0.05).
+_meta: {tag: midtown50, sample: sample5}
+rq_file: 2018-11-12_sample_5_1_midtown_share50.csv

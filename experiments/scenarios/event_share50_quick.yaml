@@ -1,0 +1,23 @@
+# Midtown event with the taxi-share rule (injected riders and forecaster agree), 15:00-21:00.
+# Arms (run with --only): surge with no event information (reservation5 + share50),
+# surge informed by the controller (informed5 + share50), and full information
+# (reservation5 + oracle50). Compare with the calibration doc: greedy 4%, surge + full info 77%.
+study: event_share50_quick
+layers:
+  - base_1500_2100
+  - demand/monday_2018-11-12
+  - fleet/fleet200_uniform
+  - policy_configs/event_verification_controller/decision_aware
+  - events/midtown_1800_share50
+vary:
+  repositioning:
+    - policy_configs/repositioning/surge_reservation_5
+    - policy_configs/repositioning/event_informed_surge_5
+  forecaster:
+    - policy_configs/forecaster/xgboost_event_share50
+    - policy_configs/forecaster/xgboost_event_share50_oracle
+  stream:
+    - stream/midtown_accept
+    - stream/midtown_adversarial
+name: "{stream}_{repositioning}_{forecaster}"
+execution: execution/sequential

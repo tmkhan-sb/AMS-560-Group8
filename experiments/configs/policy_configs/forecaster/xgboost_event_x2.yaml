@@ -1,0 +1,4 @@
+# X2 calibration of xgboost_event: background scale doubled, as in surge_x2.
+extends: xgboost_event
+_meta: {tag: xgb_x2}
+op_forecast_scale: 0.1
