@@ -122,13 +122,13 @@ ul.notes{padding-left:20px;max-width:80ch}ul.notes li{margin-bottom:8px}
 <text class="s" x="945" y="368" text-anchor="middle">network, demand, models…</text>
 <path class="ar" d="M945 318 V272" marker-end="url(#ah)"/><text class="lab" x="953" y="300">reads</text>
 
-<rect class="w" x="1090" y="320" width="170" height="70" rx="12" style="stroke-dasharray:5 4"/>
-<text class="t" x="1175" y="348" text-anchor="middle" style="font-size:14px">keep_old</text>
-<text class="s" x="1175" y="368" text-anchor="middle">skip if final_state.csv</text>
-<path class="ar dash" d="M1175 318 V272" marker-end="url(#ah)"/>
+<rect class="w" x="1090" y="320" width="170" height="70" rx="12"/>
+<text class="t" x="1175" y="348" text-anchor="middle" style="font-size:14px">tools/compare.py</text>
+<text class="s" x="1175" y="368" text-anchor="middle">each run vs its baseline</text>
+<path class="ar" d="M1175 272 V318" marker-end="url(#ah)"/><text class="lab" x="1183" y="300">reads</text>
 </svg>
 </div>
-<figcaption>The scenario is the only file you normally write for a new experiment; everything else is reused. Every run's exact parameters and the hash of each layer file are saved before it starts, so a result can always be traced back to the configuration that made it.</figcaption>
+<figcaption>The scenario is the only file you normally write for a new experiment; everything else is reused. A scenario can also name an <code>evaluation:</code> layer (warm-up end, event window, event zones, baseline policy); <code>compose.py</code> ignores it, and <code>tools/compare.py &lt;study&gt;</code> uses it to compare each run with the same run under the baseline policy. Every run's exact parameters and the hash of each layer file are saved before it starts, so a result can always be traced back to the configuration that made it.</figcaption>
 </figure>
 </section>
 
@@ -137,9 +137,9 @@ ul.notes{padding-left:20px;max-width:80ch}ul.notes li{margin-bottom:8px}
 <p>Layers hold parameters; most of the weight is in the files those parameters point at. This repository uses a flat <code>data/</code> layout, so <code>network_name</code> and <code>demand_name</code> are labels only: the files are found by folder, and <code>rq_file</code> picks the request file.</p>
 <figure>
 <div class="scroll">
-<svg class="d" id="dep" viewBox="0 0 1240 520" role="img" aria-label="Dependency map from nine config layers to data files. base reads the network files and the 63-zone system. events picks the request file in data/demand and, for the hybrid forecaster, the event requests in data/events. fleet reads the vehicle type and initial positions. forecaster reads the XGBoost models and, for the oracle variant only, the true event file. The event controller layer reads the event processing configs and the fare table. stream reads a scenario JSON in experiments/streams. demand, repositioning and execution read no files."></svg>
+<svg class="d" id="dep" viewBox="0 0 1240 690" role="img" aria-label="Dependency map from twelve config layers to data files. base reads the network files and the 63-zone system. events picks the request file in data/demand and, for the hybrid forecaster, the event requests in data/events. fleet reads the vehicle type and initial positions. forecaster reads the XGBoost models and, for the oracle variant only, the true event file. The event controller layer reads the event processing configs and the fare table. stream reads a scenario JSON in experiments/streams. demand, repositioning, event_processing, seed, execution and evaluation read no files."></svg>
 </div>
-<figcaption>Solid lines are always read when the layer is used; dashed lines only by one variant (the hybrid forecaster's event requests, the full-information oracle's true event). <code>demand</code>, <code>repositioning</code> and <code>execution</code> point at no files: they are pure parameters.</figcaption>
+<figcaption>Solid lines are always read when the layer is used; dashed lines only by one variant (the hybrid forecaster's event requests, the full-information oracle's true event). <code>demand</code>, <code>repositioning</code>, <code>event_processing</code>, <code>seed</code> and <code>execution</code> point at no files: they are pure parameters (the Gemini key comes from the <code>GEMINI_API_KEY</code> environment variable, never a file). <code>evaluation</code> is read only by <code>compare.py</code>, never by FleetPy.</figcaption>
 </figure>
 </section>
 
@@ -188,9 +188,9 @@ ul.notes{padding-left:20px;max-width:80ch}ul.notes li{margin-bottom:8px}
 {
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* dependency map */
-const L=[["base.yaml","simulator, network, traffic, zones, rules","b"],["demand/","which day, forecaster date","b"],["events/","rq_file: the request file","g"],["fleet/","200 vehicles, start positions","b"],["forecaster/","op_fc_type, model, scales, event rule","p"],["repositioning/","policy, timestep, surge knobs","p"],["event controller/","op_event_*: policy, pricer, cost","p"],["stream/","what gets reported (threat model)","g"],["execution/","parallelism, logging, keep_old","b"]];
+const L=[["base.yaml","simulator, network, traffic, zones, rules","b"],["demand/","which day, forecaster date","b"],["events/","rq_file: the request file","g"],["fleet/","200 vehicles, start positions","b"],["forecaster/","op_fc_type, model, scales, event rule","p"],["repositioning/","policy, timestep, surge knobs","p"],["event controller/","op_event_*: policy, pricer, cost","p"],["event_processing/","regex only, or regex + Gemini","o"],["stream/","what gets reported (threat model)","g"],["seed/","op_event_stream_seed: repeat streams","g"],["execution/","parallelism, logging, keep_old","b"],["evaluation/","compare.py only: windows, baseline","b"]];
 const D=[["data/networks/","nodes, edges, travel-time + distance matrices, hourly factor"],["data/zones/","63 taxi zones ↔ network nodes"],["data/demand/","2018-11-12_sample_5_1*.csv request files"],["data/events/","event requests (hybrid), true_event.csv (oracle)"],["data/vehicles/ + initial_states/","vehicle type; fleet200_uniform_zones_seed0"],["data/models/xgboost/","lower / median / upper models, event_uplift"],["event_processing/","ingestor JSON, generator config.txt"],["data/fare/fare.csv","mean fare per zone (controller's cost)"],["experiments/streams/","*.json: true and fake events, error specs"]];
-const E=[[0,0],[0,1],[2,2],[2,3,1],[3,4],[4,5],[4,3,1],[6,6],[6,7],[7,8]];
+const E=[[0,0],[0,1],[2,2],[2,3,1],[3,4],[4,5],[4,3,1],[6,6],[6,7],[8,8]];
 const H=46,G=10,Y=i=>14+i*(H+G),LX=20,LW=400,DX=640,DW=580;
 let h='<defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrhead" d="M0,0 L10,5 L0,10 z"/></marker></defs>';
 h+=E.map(([a,b,d])=>{const y1=Y(a)+H/2,y2=Y(b)+H/2;return `<path class="ar${d?' dash':''}" d="M${LX+LW} ${y1} C${LX+LW+110} ${y1} ${DX-110} ${y2} ${DX-2} ${y2}" marker-end="url(#ah3)"/>`}).join('');
@@ -201,13 +201,16 @@ document.getElementById('dep').innerHTML=h;
 /* layer table */
 const T=[["base.yaml","sim_env, network_type, network_name, nw_dynamic_f, zone_system_name, start/end_time, time_step, random_seed, op_module, wait and detour limits, boarding time, fares, objective",[["base"],["base_1500_2100","15:00–21:00 only"]]],
 ["demand/","demand_name, op_forecast_start_date",[["monday_2018-11-12"]]],
-["events/","rq_file, op_forecast_event_requests_path (hybrid only)",[["none_sample5","no event"],["midtown_1800_200","+200 riders"],["flatiron_1800_200","+200 riders"],["midtown_1800_share50","+383 riders, taxi-share rule"]]],
+["events/","rq_file, op_forecast_event_requests_path (hybrid only)",[["none_sample5","no event"],["midtown_1800_200","+200 riders"],["midtown_1800_200_riders","same, no oracle file"],["flatiron_1800_200","+200 riders"],["midtown_1800_share50","+383 riders, taxi-share rule"],["database_day","4 database events, +1,275 riders"]]],
 ["fleet/","op_fleet_composition, initial_state_scenario",[["fleet200_uniform"]]],
 ["policy_configs/forecaster/","op_fc_type, op_temporal_resolution, op_forecast_model_path, quantile, scale, event scale and event model, oracle path",[["xgboost_event","controller-fed"],["xgboost_event_x2"],["xgboost_event_share50"],["xgboost_event_share50_oracle","full info"],["xgboost_upper","90th pct"],["xgboost_gaussian_event","hybrid oracle"],["xgboost_gaussian_event_x2"]]],
-["policy_configs/repositioning/","op_repo_method, op_repo_timestep, op_repo_horizons, op_repo_lock, op_responsive_*, op_surge_*",[["greedy_15"],["surge_reservation_5"],["surge_reservation_15"],["event_informed_surge_5","full system"]]],
+["policy_configs/repositioning/","op_repo_method, op_repo_timestep, op_repo_horizons, op_repo_lock, op_responsive_*, op_surge_*",[["greedy_15"],["surge_reservation_5"],["surge_reservation_15"],["event_informed_surge_5","full system"],["event_informed_surge_15"],["event_informed_greedy_15"],["event_aware_15","controller moves taxis"]]],
 ["policy_configs/event_verification_controller/","op_event_policy, commit_rule, pricer, pricer_slots, check_cost, timestep, module dir, ingestor config",[["decision_aware"]]],
-["stream/","op_event_source, op_event_scenario_path",[["midtown_accept","clean reports"],["midtown_adversarial","+ fake MSG event"]]],
-["execution/","n_parallel_sim, n_cpu_per_sim, evaluate, log_level, keep_old",[["sequential"]]]];
+["event_processing/","op_event_llm_backend, op_event_llm_model, op_event_llm_usage",[["regex","no LLM"],["llm_gemini","regex + gemini-3.5-flash-lite"]]],
+["stream/","op_event_source, op_event_scenario_path",[["midtown_accept","clean reports"],["midtown_adversarial","+ fake MSG event"],["noise_only","database day, noise"],["adversarial","database day, misinformation"]]],
+["seed/","op_event_stream_seed",[["stream0"],["stream1"],["stream2"]]],
+["execution/","n_parallel_sim, n_cpu_per_sim, evaluate, log_level, keep_old",[["sequential"]]],
+["evaluation/ (scenario key evaluation:)","_meta only: warmup_end, event_window, event_zones, baseline",[["midtown_share50"],["database_day"]]]];
 document.getElementById('layers').innerHTML=T.map(([n,k,o])=>`<tr><td><code>${esc(n)}</code></td><td>${esc(k)}</td><td>${o.map(([a,b])=>`<span class="tag">${esc(a)}${b?` · ${esc(b)}`:''}</span>`).join('')}</td></tr>`).join('');
 
 /* runs */
@@ -227,18 +230,23 @@ const F=[["data/networks/nn_fastest_tt.npz","37 MB","Node-to-node fastest travel
 ["…_midtown_share50.csv (+ _riders.csv)","11,083 rows","Sample + 383 riders from the taxi-share rule","events: rq_file; made by add_event_riders.py"],
 ["data/events/surge_x2/*_added_requests.csv","200 rows each","The added riders alone, for the hybrid forecaster's oracle","events: op_forecast_event_requests_path"],
 ["data/events/midtown_share50/true_event.csv","1 row","Midtown event, 15,000 people, start 16:00","forecaster (oracle): op_forecast_events_path"],
-["data/models/xgboost/","31 MB","Lower, median, upper demand models; event_uplift.json; metadata","forecaster: op_forecast_model_path"],
+["…_db_day.csv (+ _riders.csv)","11,975 rows","Sample + 1,275 riders of 4 database events ending 12:00–14:15","events: rq_file; made by add_event_riders.py"],
+["data/events/db_day/true_event.csv","4 rows","The 4 database events (zones 142, 161, 246, 186), for a full-information run","written by database_truth.py; no layer reads it yet"],
+["data/models/xgboost/","31 MB","Lower, median, upper demand models; event_uplift.json; metadata. Trained in Demand_Predictor/, which saves to its own saved_models/: copy new models here by hand","forecaster: op_forecast_model_path"],
 ["data/vehicles/single_user_vehtype.csv","5 rows","One passenger seat; vehicle cost assumptions","fleet: op_fleet_composition"],
 ["data/initial_states/fleet200_uniform_zones_seed0/","200 vehicles","Start node of every vehicle, spread over the zones","fleet: initial_state_scenario"],
 ["data/fare/fare.csv","63 rows","Mean fare per taxi zone","event controller (unmet-demand cost)"],
 ["event_processing/file_event_ingestor_config.json","72 lines","Ingestor thresholds and LLM settings","event controller: op_event_ingestor_config"],
-["experiments/streams/midtown_1800_*.json","2 files","Events, error specs, fake campaigns, controller budget","stream: op_event_scenario_path"]];
+["experiments/streams/*.json","4 files","Events, error specs, fake campaigns, controller budget (midtown_1800_*, db_day_*)","stream: op_event_scenario_path"],
+["database/messages_ground_truth.csv","8,400 rows","The team's event database; true rows give the events","database_truth.py → db_day stream JSONs"]];
 document.getElementById('files').innerHTML=F.map(r=>`<tr><td><code>${esc(r[0])}</code></td><td class="n">${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[3])}</td></tr>`).join('');
 
 /* commands */
 const C=[["Check what a scenario will run, without running it","python experiments/run.py experiments/scenarios/event_share50_quick.yaml --dry-run"],
 ["Run one combination","python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only accept_informed5_share50"],
 ["Run every combination in a scenario","python experiments/run.py experiments/scenarios/surge_x2.yaml"],
+["Compare every run of a study with its baseline","python experiments/tools/compare.py event_integration_db"],
+["Turn database events into stream JSONs","python event_processing/database_truth.py --n 4 --max-magnitude 20000 --name db_day"],
 ["Make a request file with event riders","python experiments/tools/add_event_riders.py --event experiments/streams/midtown_1800_accept.json --taxi-share 0.5 --event-scale 0.05 --departure-min 60 --out-suffix midtown_share50"]];
 const box=document.getElementById('cmds');
 box.innerHTML=C.map(([c,x],i)=>`<div class="cmd"><div class="cap"><span>${esc(c)}</span><button type="button" data-i="${i}">Copy</button></div><pre><code>${esc(x)}</code></pre></div>`).join('');

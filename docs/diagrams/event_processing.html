@@ -68,7 +68,7 @@ code{font-size:13px;overflow-wrap:anywhere;background:var(--bF);padding:1px 5px;
 <main>
 <section class="band">
 <h1>Inside event processing and management</h1>
-<p class="lede">Every 30 minutes (sooner when the controller asks for more) the ingestor takes the batch of reports that arrived, throws out what it cannot trust, has the LLM turn the rest into structured claims, and folds those claims into one belief per event: a probability distribution over location, end time and attendance, plus a probability the event exists at all.</p>
+<p class="lede">At every controller step (15 minutes of simulated time) the ingestor takes the reports that arrived since the last step, throws out what it cannot trust, has the LLM turn the rest into structured claims, and folds those claims into one belief per event: a probability distribution over location, end time and attendance, plus a probability the event exists at all.</p>
 
 <figure>
 <div class="scroll">
@@ -81,13 +81,14 @@ code{font-size:13px;overflow-wrap:anywhere;background:var(--bF);padding:1px 5px;
 <!-- container -->
 <rect class="o" x="200" y="60" width="870" height="610" rx="18"/>
 <text class="t ot" x="224" y="94" style="font-size:18px">Event processing and management</text>
-<text class="s os" x="224" y="116">EventIngestor · one batch every 30 min · beliefs + confidence per attribute</text>
+<text class="s os" x="224" y="116">EventIngestor · one batch per controller step · beliefs + confidence per attribute</text>
 
 <!-- outside: generator -->
 <rect class="g" x="16" y="140" width="164" height="110" rx="12"/>
 <text class="t gt" x="98" y="180" text-anchor="middle">Event stream</text>
 <text class="t gt" x="98" y="199" text-anchor="middle">generator</text>
 <text class="s gs" x="98" y="222" text-anchor="middle">tweets, news, feeds</text>
+<text class="s gs" x="98" y="239" text-anchor="middle">G(events, errors, seed)</text>
 <path class="ar" d="M180 195 H228" marker-end="url(#ah)"/>
 
 <!-- top row -->
@@ -177,6 +178,7 @@ code{font-size:13px;overflow-wrap:anywhere;background:var(--bF);padding:1px 5px;
 </div>
 <figcaption>Reports flow left to right across the top, then claims flow right to left along the bottom into a belief. The LLM does two jobs: reading reports (screen and extract, in packs of up to 250; reports the regex already parses cleanly skip it) and judging whether a low-reliability claim contradicts the consensus. The controller runs inside FleetPy's repositioning slot and feeds this pipeline the reports generated up to the current simulated time. When it decides one attribute is worth checking, <code>verify(attr)</code> pulls a trusted report and re-runs the same pipeline on it.</figcaption>
 </figure>
+<p style="margin-top:18px">Where the reports come from: in FleetPy runs, <code>scenario_stream_generator.py</code> writes them from the true events in a stream JSON, with that file's error spec (noise only, or noise plus misinformation) and a seed that the <code>seed/</code> layer can shift. The true events can be hand-written or drawn from the team's event database with <code>database_truth.py</code>. By default each event's reports cover the first few hours of the run; with <code>stream_window: before_end</code> they cover the hours before each event's own end. Ingestion runs at every controller step unless <code>op_event_ingest_batch_min</code> is set. The 30-minute <code>batch_min</code> in the ingestor JSON applies only to standalone and live-bridge runs.</p>
 </section>
 
 <section class="band">
@@ -227,7 +229,7 @@ document.getElementById('dists').innerHTML=D.map((d,i)=>{const y=68+i*48;
 const cards=[
  {n:"Screening",f:"EventIngestor.ingest() phase 1 · SpamFilter · RateLimiter · MinHashLSH",in:["Batch of reports from the stream","Trusted reports from verify()"],out:["Kept reports → extraction","Dropped reports with a reason"],cfg:[["injection","drop prompt-injection text, max 1000 chars"],["rate limit","token buckets per source type and per source"],["spam","rules + repeat bursts, threshold 0.45"],["duplicates","drop at similarity ≥ 0.88"],["exempt","trusted"]]},
  {n:"Extraction",f:"HybridExtractor · MockExtractor (regex)",in:["Kept report text","Known venue and zone names"],out:["Claim: location, end time, attendance, event type"],cfg:[["extractor","regex always; LLM merged in when a backend is up"],["llm_max_deviation","0.15"]],note:"Fast path is on: a report with no spam signal and all attributes cleanly parsed by regex skips the LLM. Without an LLM the regex claim is used as is, so the pipeline still runs offline."},
- {n:"LLM processor",llm:1,f:"llm_backend.py · run_remote.py · gemini_llm_client.py",in:["Packs of up to 30 reports","Consensus vs claim pairs"],out:["Spam score, injection flag, attributes (JSON schema)","Contradiction score 0–1"],cfg:[["backends","Ollama qwen3:8b, vLLM, Claude, Colab HTTP, dry run; Gemini (gemini-3.5-flash-lite, ≤ 14 requests/min) via run.py --llm-provider gemini"],["llm_pack_size","250"],["llm_max_workers","1"],["llm_fast_path","true"],["llm_usage_scale","0.85 (blend with rule result)"]],note:"Temperature 0 and schema-constrained output; failed packs fall back item by item, then to the rule result."},
+ {n:"LLM processor",llm:1,f:"llm_backend.py · run_remote.py · gemini_llm_client.py",in:["Packs of up to 250 reports","Consensus vs claim pairs"],out:["Spam score, injection flag, attributes (JSON schema)","Contradiction score 0–1"],cfg:[["backends","Ollama qwen3:8b, vLLM, Claude, Gemini, Colab HTTP, dry run"],["in FleetPy runs","op_event_llm_backend; the event_processing/llm_gemini layer uses gemini-3.5-flash-lite"],["llm_pack_size","250"],["llm_max_workers","1"],["llm_fast_path","true"],["llm_usage_scale","0.85 (blend with rule result)"]],note:"Temperature 0 and schema-constrained output; failed packs fall back item by item, then to the rule result. Every prompt and answer is logged to 4-0_event_llm_log.jsonl, and cumulative calls, errors and retries to 4-0_event_llm.csv."},
  {n:"Rule check",f:"EventIngestor._rule_check",in:["Extracted claim"],out:["Claim with cross-check factor 1 or 0.05"],cfg:[["location","must be one of the 63 zones"],["end time","on the 15-min grid, ≤ 24 h from the report"],["attendance","0 < x ≤ 300 000"]]},
  {n:"Event matching",f:"EventIngestor._resolve_event_key",in:["Checked claim","Claims already held per event"],out:["Claim filed under an event key"],cfg:[["match","same zone, within 6 h of that event's last claim"],["new key","evt-day-zone-type"]],note:"Claims for an event already pruned are discarded."},
  {n:"Claim weighting",f:"EventIngestor._claim_weights_for",in:["All claims for one event","Current time"],out:["One weight per claim"],cfg:[["consensus","value holding ≥ 0.6 mass and ≥ 55 % share"],["checked","only sources below 0.88 reliability"],["penalty","contradicting weight × 0.15"]]},
