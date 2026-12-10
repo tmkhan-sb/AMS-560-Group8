@@ -1,6 +1,6 @@
 """Fit the two-part demand model: normal-day XGBoost + event extra-trips table.
 
-    python Demand_Predictor/fit_event_uplift.py            # writes Demand_Predictor/saved_models/
+    python Demand_Predictor/fit_event_uplift.py            # writes data/models/xgboost/
 
 1. Normal day: the three XGBoost quantile models are retrained only on "quiet"
    zone-hours (no event in that zone from 2 h before to 5 h after its start),
