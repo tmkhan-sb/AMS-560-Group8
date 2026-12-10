@@ -4,8 +4,14 @@ Ported from Controller/fleet_controller (FleetController, IngestorLink,
 FixedBeliefs) and src/OptimizerRT.py. Arrays follow `zone_ids` order; event
 locations in beliefs are TLC zone IDs and are handled only by `demand_fn`.
 
-Optimizer: the single-period LP lives in OptimizerRT.py (TransportOptimizer),
-imported here; this file keeps the multi-slot LookaheadOptimizer built on it.
+Optimizer (OptimizerRT.py, one repositioning period):
+    min  sum_ij cost_per_mile * miles_ij * X_ij + sum_j fare_j * U_j
+    s.t. sum_j X_ij <= idle_i                       (only idle taxis move)
+         sum_i X_ij + U_j == required_j             (served + unmet = needed)
+where required_j = max(0, ceil(weight * demand_j) - arrivals_j), and arcs longer
+than `max_travel_time` are excluded. The constraint matrix is totally
+unimodular, so a vertex solution (dual simplex) is integral. Solved with SciPy
+HiGHS instead of cvxpy; the model is unchanged.
 
 Controller (fleet_controller): one belief per event, missing end time or size
 hedged with prior values, and every event's value of information measured as
@@ -15,7 +21,48 @@ the existence stake (expected regret over event / no event) as its value. Polici
 Changes from fleet_controller: one 15-minute period instead of the 60-minute
 LP look-ahead (OptimizerRT is single-period); demand comes from FleetPy's
 forecaster via `demand_fn`, so the residual blend and the dropoff shares from
-the original processed inputs are not used; regret is evaluated in closed form.
+data/processed are not used; regret is evaluated in closed form.
+
+Commitment (how much of an event's extra demand the controller asks for), set by
+ControllerConfig.commit_rule:
+  regret     for each option w in commit_options (1, 0.5, 0.25, 0) the controller
+             plans as if w x the event's extra riders were coming, then prices that
+             plan in both worlds with the pricing optimizer (the look-ahead LP, which
+             knows where every taxi is now and when busy taxis free up):
+                 R(w) = P x [C(plan_w | event real) - C*(real)]
+                      + (1 + lambda) x (1 - P) x [C(plan_w | event fake) - C*(fake)]
+             lambda (false_alarm_weight, default 0) makes false alarms count more.
+             C(plan | D) fixes this period's moves to the plan and lets later periods
+             re-plan once the truth is known, so R(w) is the cost of committing now.
+             The option with the lowest expected regret wins; options within
+             regret_tie dollars of it are ties, settled by the option nearest P(exists). Taxis already close to the event make every option cheap,
+             so the controller can commit on thin evidence; taxis far away make a
+             wrong commitment expensive, so it hedges or checks first. Several
+             events share the fleet: each event is priced with the others held at
+             their current commitment, twice over (coordinate descent).
+             An event whose demand falls outside the pricing horizon is "defer".
+  threshold  fixed thresholds on P(exists) with risk tolerance r (accept / half /
+             hedge / reject at 0.9 / 0.7 / 0.5 minus 0.2r).
+  expected   plan on P(exists) x the event's extra riders.
+None picks threshold when risk_tolerance is set and regret otherwise.
+
+Screening before any commitment: an event whose claimed attendance is below
+min_attendance is "insignificant" and is neither planned for nor checked. A claimed
+attendance above the venue's capacity x capacity_tolerance is treated as an
+exaggeration when the event itself is well supported (P(exists) >= capacity_keep_exists):
+the size is capped at the venue's capacity and the event is kept ("capped"). With weak
+support it is "implausible" and ignored. With venue_capacity set, an event with no size
+claim is ignored until some report gives a size, unless unsized_capacity_share is set:
+then it is planned at that share of the venue's capacity, so its regret (and the value
+of checking it) is priced instead of assumed zero.
+
+Output: `handoff()` gives the desired demand per zone (baseline forecast plus each
+event's extra riders times its commitment) for whichever repositioner moves the
+taxis. The controller's own plan is only used to price decisions.
+
+Feedback to the ingestor (decision_aware only, minimal): "stop_tracking" once an
+event is over or the trusted source has denied it, and "need_more" when a
+middling P(exists) still leaves an expensive commitment and no check was made.
 """
 import copy
 import hashlib
@@ -32,7 +79,9 @@ from src.fleetctrl.repositioning.OptimizerRT import TransportOptimizer  # noqa: 
 
 ATTRS = ("location", "end_time", "magnitude")
 POLICIES = ("none", "generic", "confidence", "decision_aware")
-SIGNALS = ("focus", "verify", "accept", "drop", "request_missing")
+SIGNALS = ("focus", "verify", "accept", "drop", "request_missing", "ignore", "stop_tracking", "need_more")
+COMMIT_RULES = ("regret", "threshold", "expected")
+COMMIT_NAMES = {1.0: "accept", 0.5: "half", 0.25: "hedge", 0.0: "reject"}
 SLOT = pd.Timedelta(minutes=15)
 
 
@@ -56,11 +105,34 @@ class ControllerConfig:
     #   hedge       P >= 0.5 - 0.2r   stage a quarter nearby              (weight 0.25)
     #   reject      otherwise         plan as if the event were not there (weight 0.0)
     risk_tolerance: Optional[float] = None
+    # How the commitment is chosen: "regret", "threshold" or "expected" (see the module docstring).
+    commit_rule: Optional[str] = None
+    commit_options: Tuple[float, ...] = (1.0, 0.5, 0.25, 0.0)
+    false_alarm_weight: float = 0.0    # lambda: regret if the event is fake counts (1 + lambda) times
+    regret_tie: float = 5.0            # dollars: options this close to the best are ties (nearest P(exists) wins)
+    commit_passes: int = 2             # coordinate-descent passes over events that share the fleet
+    # Screening. min_attendance: claimed crowds below this are not events we plan for.
+    min_attendance: int = 200
+    significance_mass: float = 0.5     # P(attendance >= min_attendance) needed to count as significant
+    # Width of the ingestor's attendance bins (contracts.MAG_BIN = 250; 0 = exact counts). A binned
+    # value v stands for [v - bin/2, v + bin/2), so it is significant only if v - bin/2 >= min_attendance.
+    magnitude_bin: int = 0
+    # zone -> largest venue capacity there. Claims above capacity x capacity_tolerance are implausible.
+    venue_capacity: Dict[int, int] = field(default_factory=dict)
+    capacity_tolerance: float = 1.10
+    # An oversized claim only rejects the event when P(exists) is below this; otherwise the size is capped.
+    capacity_keep_exists: float = 0.5
+    # None: ignore events with no size claim. A share in (0, 1]: plan them at share x venue capacity.
+    unsized_capacity_share: Optional[float] = None
+    # Minimal feedback to the ingestor (decision_aware): stop_tracking and need_more.
+    feedback: bool = True
+    need_more_band: Tuple[float, float] = (0.3, 0.85)
     tau_focus: float = 50.0
     tau_drop: float = 25.0
     drop_exists: float = 0.3
     accept_exists: float = 0.7
     verify_exists: bool = True         # decision_aware may also ask the trusted source "is this event real?"
+    over_mass: float = 0.9             # share of the end-time belief that must be past for "over"
     over_after_minutes: float = 60.0   # an event is "over" this long after its end (fleet_controller: 60)
     resend_every: int = 4
     prior_minutes_to_end: Tuple[int, ...] = (60, 120, 180)
@@ -71,10 +143,30 @@ class ControllerConfig:
             raise ValueError(f"policy must be one of {POLICIES}")
         if self.risk_tolerance is not None and not 0.0 <= float(self.risk_tolerance) <= 1.0:
             raise ValueError("risk_tolerance must be between 0 and 1")
+        if self.commit_rule is not None and self.commit_rule not in COMMIT_RULES:
+            raise ValueError(f"commit_rule must be one of {COMMIT_RULES}")
+        if self.commit_rule == "threshold" and self.risk_tolerance is None:
+            raise ValueError("commit_rule 'threshold' needs risk_tolerance")
+        opts = tuple(float(w) for w in self.commit_options)
+        if not opts or any(not 0.0 <= w <= 1.0 for w in opts) or 0.0 not in opts:
+            raise ValueError("commit_options must lie in [0, 1] and include 0")
+        self.commit_options = tuple(sorted(set(opts), reverse=True))
+        self.venue_capacity = {int(k): int(v) for k, v in dict(self.venue_capacity or {}).items()}
+        if self.unsized_capacity_share is not None and not 0.0 < self.unsized_capacity_share <= 1.0:
+            raise ValueError("unsized_capacity_share must be in (0, 1]")
+        if self.capacity_tolerance < 1.0 or self.min_attendance < 0:
+            raise ValueError("capacity_tolerance must be >= 1 and min_attendance >= 0")
+
+    @property
+    def rule(self) -> str:
+        if self.commit_rule is not None:
+            return self.commit_rule
+        return "threshold" if self.risk_tolerance is not None else "regret"
 
     def commit(self, p_exists: float) -> Tuple[str, float]:
-        """(commit level, demand weight) for an event believed to exist with probability p_exists."""
-        if self.risk_tolerance is None:
+        """(commit level, demand weight) for the probability-only rules (threshold, expected).
+        The regret rule needs the fleet and is computed by EventAwareController."""
+        if self.rule == "expected" or self.risk_tolerance is None:
             return "expected", float(p_exists)
         r = float(self.risk_tolerance)
         for level, cut, weight in (("accept", 0.9, 1.0), ("half", 0.7, 0.5), ("hedge", 0.5, 0.25)):
@@ -108,6 +200,29 @@ class ControllerLog:
     signals: List[Signal]
     predicted_cost: float
     predicted_demand: np.ndarray
+    baseline_demand: Optional[np.ndarray] = None
+
+
+@dataclass
+class DemandHandoff:
+    """What the controller sends to the repositioner every decision step.
+
+    desired: demand per zone the repositioner should serve, in the controller's zone
+    order: one vector for the coming period, or (slots, zones) for a look-ahead
+    repositioner. It is the baseline forecast plus, for each event, its extra riders
+    times its commitment. No vehicle counts and no moves: those are the repositioner's.
+    """
+    time: pd.Timestamp
+    desired: np.ndarray
+    baseline: np.ndarray
+    events: Dict[str, dict]          # event -> commit level, weight, P(exists), values, expected regret
+
+    @property
+    def event_extra(self) -> np.ndarray:
+        return np.asarray(self.desired, float) - np.asarray(self.baseline, float)
+
+    def first_period(self) -> np.ndarray:
+        return np.atleast_2d(np.asarray(self.desired, float))[0]
 
 
 @dataclass
@@ -123,6 +238,8 @@ class PeriodState:
 
 EventsArg = List[Tuple[Dict[str, Any], float]]
 
+
+# TransportOptimizer (the OptimizerRT LP) lives in OptimizerRT.py; imported at the top of this file.
 
 class LookaheadOptimizer:
     """Multi-slot version of OptimizerRT, after fleet_controller.LookaheadOptimizer.
@@ -313,6 +430,9 @@ class IngestorLink:
                     self.ing.verify(s.attr, now, event_key=s.event_id)
                 except TypeError:
                     self.ing.verify(s.attr, now)
+            elif s.kind in ("stop_tracking", "need_more") and hasattr(self.ing, "feedback"):
+                self.ing.feedback(s, now)
+                self.outbox.append(s)
             else:
                 self.outbox.append(s)
         return self.beliefs(now)
@@ -346,13 +466,19 @@ class EventAwareController:
     """
 
     def __init__(self, optimizer: TransportOptimizer, demand_fn: Callable[[EventsArg, PeriodState], np.ndarray],
-                 horizon: pd.Timedelta, config: Optional[ControllerConfig] = None):
+                 horizon: pd.Timedelta, config: Optional[ControllerConfig] = None, pricer=None,
+                 pricing_demand_fn: Optional[Callable[[EventsArg, PeriodState], np.ndarray]] = None):
+        """pricer / pricing_demand_fn: the optimizer and demand function used to price
+        commitments (regret rule). Default: the planning optimizer and demand_fn. Give a
+        LookaheadOptimizer here when the planning optimizer only sees one period."""
         self.opt, self.demand_fn, self.horizon = optimizer, demand_fn, pd.Timedelta(horizon)
+        self.pricer, self.pricing_demand_fn = pricer, pricing_demand_fn
         self.cfg = config or ControllerConfig()
         self.used = 0
         self.spent = 0.0                     # dollars paid for checks so far
         self.status: Dict[str, str] = {}
         self.drop_reason: Dict[str, str] = {}
+        self.commits: Dict[str, Tuple[str, float, dict]] = {}
         self._sent: Dict[Tuple, int] = {}
         self._rr = 0
 
@@ -368,6 +494,140 @@ class EventAwareController:
         if "magnitude" in missing:
             b.magnitude = {v: 1.0 / len(self.cfg.prior_magnitude) for v in self.cfg.prior_magnitude}
         return b, missing
+
+    def _is_over(self, b, now) -> bool:
+        """The event is over when nearly all of its end-time belief (over_mass) lies more than
+        over_after_minutes in the past. A single stale or wrong end time that becomes the most likely
+        value does not end an event that other reports still place later."""
+        dist = b.dist("end_time")
+        if not dist:
+            return False
+        total = sum(dist.values()) or 1.0
+        cut = pd.Timestamp(now) - pd.Timedelta(minutes=self.cfg.over_after_minutes)
+        return sum(p for v, p in dist.items() if pd.Timestamp(v) < cut) / total >= self.cfg.over_mass
+
+    def _capacity(self, b) -> Optional[int]:
+        loc = b.map_value("location")
+        return self.cfg.venue_capacity.get(int(loc)) if loc is not None else None
+
+    def screen(self, b, missing) -> Optional[Tuple[str, str]]:
+        """(kind, reason) or None. "insignificant" and "implausible" events are not planned for;
+        "capped" (size cut to the venue's capacity) and "sized_from_venue" (no size claimed, planned
+        at unsized_capacity_share x capacity) are planned with the adjusted size (see adjust_size).
+        b is the belief as the ingestor gave it (before missing values are hedged)."""
+        cfg = self.cfg
+        dist = b.dist("magnitude") if "magnitude" not in missing else {}
+        cap = self._capacity(b)
+        if not dist:
+            if cfg.venue_capacity:
+                if cap and cfg.unsized_capacity_share:
+                    return "sized_from_venue", (f"no size claimed: planned at {cfg.unsized_capacity_share:.0%} "
+                                                f"of the venue's {cap:,}")
+                # With venue data configured, an event needs a claimed crowd size before it is planned for.
+                return "insignificant", "no crowd size claimed yet"
+            return None
+        total = sum(dist.values()) or 1.0
+        if cfg.min_attendance:
+            half = cfg.magnitude_bin / 2.0
+            big = sum(p for v, p in dist.items() if v - half >= cfg.min_attendance) / total
+            if big < cfg.significance_mass:
+                return "insignificant", f"P(attendance >= {cfg.min_attendance}) = {big:.2f}"
+        if cap:
+            fits = sum(p for v, p in dist.items() if v <= cap * cfg.capacity_tolerance) / total
+            if fits < 0.5:
+                claim = (f"claimed {b.map_value('magnitude'):,} at a venue for {cap:,} "
+                         f"(P(fits) = {fits:.2f}, P(exists) = {b.exists:.2f})")
+                if b.exists >= cfg.capacity_keep_exists:
+                    return "capped", claim + ": size capped at capacity"
+                return "implausible", claim
+        return None
+
+    def adjust_size(self, fb, kind):
+        """Copy of the filled belief fb with its size set as the screen result `kind` says."""
+        cap = self._capacity(fb)
+        if not cap or kind not in ("capped", "sized_from_venue"):
+            return fb
+        fb = copy.deepcopy(fb)
+        if kind == "sized_from_venue":
+            fb.magnitude = {int(round(cap * self.cfg.unsized_capacity_share)): 1.0}
+        else:
+            out = {}
+            for v, p in fb.magnitude.items():
+                out[min(v, cap)] = out.get(min(v, cap), 0.0) + p
+            fb.magnitude = out
+        return fb
+
+    # ------------------------------------------------------------ commitment
+    def _pricing(self):
+        return self.pricer or self.opt, self.pricing_demand_fn or self.demand_fn
+
+    def _nearest(self, p) -> float:
+        return min(self.cfg.commit_options, key=lambda w: (abs(w - p), w))
+
+    @staticmethod
+    def _level(w) -> str:
+        return COMMIT_NAMES.get(float(w), f"commit_{float(w):g}")
+
+    def commit_regret(self, values, p_exists, others: EventsArg, state) -> Tuple[str, float, dict]:
+        """(level, weight, detail) minimising expected regret over the commit options."""
+        pr, dem = self._pricing()
+        D_real = np.asarray(dem(others + [(values, 1.0)], state), float)
+        D_fake = np.asarray(dem(others, state), float)
+        if hasattr(pr, "focus"):           # one-period pricers (OptimizerRT) price the event's busiest slot
+            pr.focus(D_real - D_fake)
+        if np.array_equal(pr.required(D_real, state), pr.required(D_fake, state)):
+            return "defer", 0.0, {"reason": "no extra demand inside the pricing horizon", "regret": {},
+                                  "expected_regret": 0.0}
+        best_real = pr.evaluate(pr.solve(state, D_real)[0], D_real, state)
+        best_fake = pr.evaluate(pr.solve(state, D_fake)[0], D_fake, state)
+        table = {}
+        for w in self.cfg.commit_options:
+            D_w = D_real if w == 1.0 else D_fake if w == 0.0 else np.asarray(dem(others + [(values, w)], state), float)
+            plan_w = pr.solve(state, D_w)[0]
+            r_real = max(0.0, pr.evaluate(plan_w, D_real, state) - best_real)
+            r_fake = max(0.0, pr.evaluate(plan_w, D_fake, state) - best_fake)
+            table[w] = (p_exists * r_real + (1.0 + self.cfg.false_alarm_weight) * (1.0 - p_exists) * r_fake,
+                        r_real, r_fake)
+        best = min(v[0] for v in table.values())
+        # Options within regret_tie of the best cost the same now: plan on the evidence (the option
+        # nearest P(exists)), so the repositioner still hears about a likely event; then the smaller one.
+        w_star = min((w for w, v in table.items() if v[0] <= best + self.cfg.regret_tie),
+                     key=lambda w: (abs(w - p_exists), w))
+        return self._level(w_star), float(w_star), {
+            "regret": {w: v[0] for w, v in table.items()},
+            "if_real": {w: v[1] for w, v in table.items()},
+            "if_fake": {w: v[2] for w, v in table.items()},
+            "expected_regret": float(table[w_star][0]),
+            "stake_real": float(table[0.0][1]),          # cost of ignoring a real event
+            "stake_fake": float(table[max(table)][2]),   # cost of fully committing to a fake one
+        }
+
+    def commit_all(self, values: Dict[str, dict], probs: Dict[str, float], state) -> Dict[str, Tuple[str, float, dict]]:
+        """Commitment for every planned event; the regret rule prices events jointly on the shared fleet."""
+        cfg = self.cfg
+        if cfg.rule != "regret":
+            return {eid: (*cfg.commit(probs[eid]), {}) for eid in values}
+        order = sorted(values, key=lambda e: (-probs[e], str(e)))
+        w = {e: self._nearest(probs[e]) for e in order}
+        out: Dict[str, Tuple[str, float, dict]] = {}
+        for _ in range(max(1, cfg.commit_passes)):
+            changed = False
+            for e in order:
+                others = [(values[k], w[k]) for k in order if k != e]
+                out[e] = self.commit_regret(values[e], probs[e], others, state)
+                if out[e][1] != w[e]:
+                    w[e], changed = out[e][1], True
+            if not changed or len(order) < 2:
+                break
+        return out
+
+    def handoff(self, log: "ControllerLog") -> DemandHandoff:
+        """The desired demand per zone for the repositioner, from a step's log."""
+        base = log.baseline_demand if log.baseline_demand is not None else np.zeros_like(log.predicted_demand)
+        events = {eid: {"level": e["commit"][0], "weight": e["commit"][1], "p_exists": e["exists"],
+                        "status": e["status"], "expected_regret": e.get("expected_regret", 0.0), **e["values"]}
+                  for eid, e in log.events.items()}
+        return DemandHandoff(log.time, np.asarray(log.predicted_demand, float).copy(), np.asarray(base, float), events)
 
     def demand(self, events: EventsArg, state) -> np.ndarray:
         return np.asarray(self.demand_fn(events, state), dtype=float)
@@ -421,7 +681,7 @@ class EventAwareController:
     def step(self, state, beliefs):
         cfg, now = self.cfg, state.time
         bel = dict(beliefs or {})
-        filled, missing, planned, pending_over = {}, {}, {}, []
+        filled, missing, values, probs, pending_over, screened = {}, {}, {}, {}, [], {}
         for eid, b in bel.items():
             fb, miss = self.fill_missing(b, now)
             filled[eid], missing[eid] = fb, miss
@@ -433,42 +693,95 @@ class EventAwareController:
                 self.status[eid] = st = "active"
             if st == "dropped" and self.drop_reason.get(eid) == "unlikely" and fb.exists >= cfg.accept_exists:
                 self.status[eid] = st = "active"
-            end = fb.map_value("end_time")
-            if (st != "dropped" and end is not None
-                    and now > pd.Timestamp(end) + pd.Timedelta(minutes=cfg.over_after_minutes)):
+            if st != "dropped" and self._is_over(fb, now):
                 self.status[eid] = st = "dropped"
                 self.drop_reason[eid] = "over"
                 if cfg.policy == "decision_aware":
                     pending_over.append(eid)
-            if st != "dropped":
-                planned[eid] = (fb.map_values(), cfg.commit(fb.exists)[1])
+            if st == "dropped":
+                continue
+            gate = self.screen(b, miss)
+            if gate is not None and gate[0] in ("capped", "sized_from_venue"):
+                screened[eid] = gate
+                fb = filled[eid] = self.adjust_size(fb, gate[0])
+                gate = None
+            if gate is not None:
+                screened[eid] = gate
+                self.status[eid] = gate[0]
+                continue
+            if st in ("insignificant", "implausible"):
+                self.status[eid] = "active"
+            values[eid], probs[eid] = fb.map_values(), float(fb.exists)
+        commits = self.commit_all(values, probs, state)
+        self.commits.update(commits)
+        planned = {eid: (values[eid], commits[eid][1]) for eid in values}
         events = list(planned.values())
         base_plan, cost, D = self.plan(events, state)
+        baseline = self.demand([], state)
 
         signals: List[Signal] = []
-        info = {eid: {"values": filled[eid].map_values(), "exists": filled[eid].exists, "missing": missing[eid],
-                      "commit": (cfg.commit(filled[eid].exists) if eid in planned else ("dropped", 0.0)),
-                      "status": self.status.get(eid, "active"), "stake": {}} for eid in bel}
+        info = {}
+        for eid in bel:
+            c = commits.get(eid)
+            st = self.status.get(eid, "active")
+            info[eid] = {"values": filled[eid].map_values(), "exists": filled[eid].exists, "missing": missing[eid],
+                         "commit": (c[0], c[1]) if c else ((st, 0.0) if st in ("insignificant", "implausible")
+                                                           else ("dropped", 0.0)),
+                         "expected_regret": c[2].get("expected_regret", 0.0) if c else 0.0,
+                         "regret": c[2].get("regret", {}) if c else {},
+                         "screen": screened.get(eid, ("", ""))[1], "status": st, "stake": {}}
         if cfg.policy == "decision_aware":
             signals += [Signal("drop", eid, time=now, reason="event is over") for eid in pending_over]
+            for eid, (kind, why) in screened.items():
+                if kind in ("insignificant", "implausible") and self._once("ignore", eid, kind, state.step, cfg.resend_every * 4):
+                    signals.append(Signal("ignore", eid, time=now, reason=f"{kind}: {why}"))
             stakes = {eid: self.what_if(eid, filled[eid], planned, base_plan, D, state) for eid in planned}
+            if cfg.rule == "regret":
+                # A perfect existence check removes all the regret of the commitment: that is its value.
+                for eid, st_ in stakes.items():
+                    st_["exists"] = commits[eid][2].get("expected_regret", 0.0)
+                    st_["relevant"] = st_["relevant"] or commits[eid][0] != "defer"
             for eid, s in stakes.items():
                 info[eid]["stake"] = dict(s)
             signals += self._status_signals(filled, planned, stakes, state, missing)
             live = {eid: v for eid, v in planned.items() if self.status.get(eid) != "dropped"}
-            signals += self._verify_signals(filled, live, stakes, state)
+            verify = self._verify_signals(filled, live, stakes, state)
+            signals += verify
             for eid, miss in missing.items():
-                if self.status.get(eid) == "dropped":
+                if self.status.get(eid) in ("dropped", "insignificant", "implausible"):
                     continue
                 for a in miss:
                     if self._once("request_missing", eid, a, state.step, cfg.resend_every):
                         signals.append(Signal("request_missing", eid, a, time=now,
                                               reason="cannot place the event" if a == "location" else "hedged with likely values"))
+            if cfg.feedback:
+                signals += self._feedback_signals(filled, live, commits, verify, signals, state)
         elif cfg.policy != "none":
             signals += self._verify_signals(filled, planned, {}, state)
         for eid in info:
             info[eid]["status"] = self.status.get(eid, "active")
-        return base_plan, signals, ControllerLog(state.step, now, info, signals, cost, D)
+        return base_plan, signals, ControllerLog(state.step, now, info, signals, cost, D, baseline)
+
+    def _feedback_signals(self, filled, live, commits, verify, signals, state):
+        """stop_tracking: the event is decided for good (over, or the trusted source denied it).
+        need_more: P(exists) is middling, committing is still expensive, and no check was made."""
+        cfg, now, out = self.cfg, state.time, []
+        for s in signals:
+            if s.kind == "drop" and (s.reason == "event is over" or filled[s.event_id].exists <= 0.0):
+                if self._once("stop_tracking", s.event_id, None, state.step):
+                    out.append(Signal("stop_tracking", s.event_id, time=now,
+                                      reason="over" if s.reason == "event is over" else "denied by the trusted source"))
+        checked = {s.event_id for s in verify}
+        lo, hi = cfg.need_more_band
+        for eid in live:
+            c = commits.get(eid)
+            if c is None or eid in checked or not lo <= filled[eid].exists <= hi:
+                continue
+            er = c[2].get("expected_regret", 0.0)
+            if er > self.cost_of("exists") and self._once("need_more", eid, None, state.step, cfg.resend_every):
+                out.append(Signal("need_more", eid, stake=er, time=now,
+                                  reason=f"P(exists) {filled[eid].exists:.2f}, expected regret ${er:,.0f}, no check this step"))
+        return out
 
     def cost_of(self, attr) -> float:
         """Dollar cost of checking one fact."""
@@ -553,4 +866,8 @@ class EventAwareController:
                 finally:
                     self.cfg.policy, self.used, self.spent = policy, used, spent
                 log.predicted_cost, log.predicted_demand = log2.predicted_cost, log2.predicted_demand
+                for eid, e2 in log2.events.items():          # what was committed after the answers
+                    e = log.events.setdefault(eid, e2)
+                    for k in ("exists", "commit", "expected_regret", "regret", "status", "values"):
+                        e[k] = e2[k]
         return plan, signals, log

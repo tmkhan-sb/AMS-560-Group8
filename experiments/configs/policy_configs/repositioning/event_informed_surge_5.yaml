@@ -1,0 +1,7 @@
+# The integrated architecture: Surge Reservation every 5 minutes, informed by the event verification
+# controller. The controller (every op_event_timestep) hands the believed events, attendance x commitment
+# weight, to the forecaster; the surge repositioner plans on that forecast. Needs the
+# event_verification_controller layer, a stream/ layer and the xgboost_event forecaster.
+extends: surge_reservation_5
+_meta: {tag: informed5}
+op_repo_method: EventInformedSurgeRepositioning

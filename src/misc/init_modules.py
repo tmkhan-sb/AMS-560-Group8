@@ -103,6 +103,8 @@ def get_src_repositioning_strategies():
     repo_dict["ReservedSurgeRepositioning"] = ("src.fleetctrl.repositioning.ReservedSurgeRepositioning", "ReservedSurgeRepositioning")
     repo_dict["CommittedSurgeRepositioning"] = ("src.fleetctrl.repositioning.CommittedSurgeRepositioning", "CommittedSurgeRepositioning")
     repo_dict["EventAwareRepositioning"] = ("src.fleetctrl.repositioning.EventAwareRepositioning", "EventAwareRepositioning")
+    repo_dict["EventInformedSurgeRepositioning"] = ("src.fleetctrl.repositioning.EventInformedSurgeRepositioning", "EventInformedSurgeRepositioning")
+    repo_dict["EventInformedGreedyRepositioning"] = ("src.fleetctrl.repositioning.EventInformedSurgeRepositioning", "EventInformedGreedyRepositioning")
     # add development content
     if dev_content is not None:
         dev_repo_dict = dev_content.add_repositioning_modules()
