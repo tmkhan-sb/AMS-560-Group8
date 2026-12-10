@@ -68,8 +68,8 @@ import pandas as pd
 from src.fleetctrl.repositioning.GreedyZoneRepositioning import GreedyZoneRepositioning
 from src.fleetctrl.repositioning.greedy_policy import ZoneMove
 from src.fleetctrl.repositioning.event_aware_policy import (ATTRS, ControllerConfig, EventAwareController,
-                                                            IngestorLink, LookaheadOptimizer, PeriodState,
-                                                            TransportOptimizer)
+                                                            IngestorLink, LookaheadOptimizer, PeriodState)
+from src.fleetctrl.repositioning.OptimizerRT import TransportOptimizer
 from src.fleetctrl.planning.VehiclePlan import VehiclePlan, RoutingTargetPlanStop
 from src.misc.globals import G_PLANSTOP_STATES
 
