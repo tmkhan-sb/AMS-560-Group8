@@ -212,33 +212,6 @@ event info, 54.0% controller, 54.3% full info, 51.7% controller with the fake ev
 `event_processing/llm_gemini.yaml` sets `op_event_llm_backend: gemini` (new in `llm_backend.make_backend`: Gemini's
 OpenAI-compatible endpoint, key from `GEMINI_API_KEY`). Only runs with the controller read posts, so only those are repeated with the LLM.
 
-### Verification policy comparison (which facts to check)
-
-Compares how the controller chooses what to verify, on the midtown event with misleading reports: the real event's
-posts carry the database day's misinformation (wrong location, inflated crowd size, contradictory end times) and a
-fake Madison Square Garden campaign is added (`stream/midtown_hard`). Surge Reservation every 5 minutes, informed by
-the controller; every policy has the same budget (1 check per step, 6 in all) at $6.25 per check. Seeds change the
-posts only; the riders are the same as in the midtown test.
-
-| Policy layer (`policy_configs/event_verification_controller/`) | Tag | What it verifies |
-|---|---|---|
-| `none` | noverify | nothing: plans on the posts alone |
-| `generic` | generic | facts in a fixed rotation |
-| `confidence` | confidence | the least certain fact |
-| `decision_aware` | decision_aware | a fact or the event's existence, when the check is worth its cost |
-| `decision_aware_noexists` | noexists | decision_aware without existence checks (`op_event_verify_exists: false`) |
-
-```bash
-python experiments/run.py experiments/scenarios/event_policy_references.yaml    # no event info and full info (2 short runs)
-python experiments/run.py experiments/scenarios/event_policy_comparison.yaml    # 5 policies x seeds 0-9 (about 25-45 min each)
-python experiments/run.py experiments/scenarios/event_policy_comparison.yaml --only _seed0   # one seed
-python experiments/tools/compare.py event_policy_comparison                    # per run -> results/event_policy_comparison/comparison.csv
-python experiments/tools/policy_table.py                                        # mean and SE over seeds, gain over noverify
-                                                                                # with a paired t-test, share of the full-info gain
-```
-
-Reported: seeds 0 and 1. More seeds: add `--only _seed2` etc.; `policy_table.py` uses every finished seed.
-
 ### Steps C, D and E: what was built (database events, LLM layers, comparison)
 
 **C. Database truth.** `event_processing/database_truth.py` reads the `true` rows of

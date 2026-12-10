@@ -105,7 +105,7 @@ EVENT_CONTROLLER_PARAMETERS = ["op_weight_on_fc", "op_event_policy", "op_event_b
                                   "op_event_lookahead_slots", "op_event_max_move_minutes",
                                   "op_event_source", "op_event_commit_rule", "op_event_ingest_batch_min",
                                   "op_event_executor", "op_event_pricing_slots", "op_event_pricer",
-                                  "op_event_pricer_slots", "op_event_stream_seed", "op_event_verify_exists"]
+                                  "op_event_pricer_slots", "op_event_stream_seed"]
 
 METERS_PER_MILE = 1609.344
 
@@ -339,9 +339,6 @@ class EventVerificationController:
             controller["check_cost"] = float(operator_attributes["op_event_check_cost"])
         if operator_attributes.get("op_event_commit_rule") not in (None, ""):
             controller["commit_rule"] = str(operator_attributes["op_event_commit_rule"])
-        # op_event_verify_exists false: decision_aware never asks whether an event is real (ablation).
-        if operator_attributes.get("op_event_verify_exists") not in (None, ""):
-            controller["verify_exists"] = str(operator_attributes["op_event_verify_exists"]).strip().lower() in ("1", "true", "yes")
         if scenario.get("venue_capacity") and "venue_capacity" not in controller:
             controller["venue_capacity"] = scenario["venue_capacity"]
         slots = self.lookahead_slots if self.optimizer_kind == "lookahead" else 1
