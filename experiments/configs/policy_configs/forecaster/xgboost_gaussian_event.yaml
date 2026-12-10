@@ -1,0 +1,14 @@
+# Learned XGBoost background demand + Gaussian event oracle (hybrid forecaster).
+_meta: {tag: hybrid}
+op_fc_type: XGBoostGaussianEventForecast
+op_temporal_resolution: 900
+op_weight_on_fc: 1.0
+op_forecast_model_path: ${data}/models/xgboost
+op_forecast_quantile: median
+op_forecast_scale: 0.05
+op_forecast_dest_smoothing: 1.0
+op_forecast_event_oracle_scale: 1.0
+op_forecast_seed: 0
+op_forecast_noise_mean: 0.0
+op_forecast_noise_std: 0.2
+op_forecast_noise_mode: relative

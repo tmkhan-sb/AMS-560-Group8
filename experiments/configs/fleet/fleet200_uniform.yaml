@@ -1,0 +1,5 @@
+# 200 single-seat vehicles, placed uniformly over the 63 zones (seed 0).
+_meta: {tag: fleet200}
+op_fleet_composition:
+  single_user_vehtype: 200
+initial_state_scenario: ${data}/initial_states/fleet200_uniform_zones_seed0

@@ -1,0 +1,19 @@
+# Surge Reservation every 5 minutes: responsive base policy + surge detection/staging.
+_meta: {tag: reservation5}
+op_repo_method: ReservedSurgeRepositioning
+op_repo_timestep: 300
+op_repo_horizons: [0, 3600]
+op_repo_lock: false
+op_responsive_bin_seconds: 900
+op_responsive_service_seconds: 900
+op_responsive_reserve_fraction: 0.5
+op_responsive_max_travel_seconds: 3600
+op_responsive_deadband: 1
+op_res_approach_buffer_time: 600
+op_surge_lookahead: 5400
+op_surge_ratio: 4.0
+op_surge_min_excess: 50
+op_surge_coverage: 0.85
+op_surge_max_fleet_share: 0.9
+op_surge_safety: 8
+op_surge_arrival_buffer: 120

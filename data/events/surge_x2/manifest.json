@@ -1,0 +1,71 @@
+{
+  "base_request_file": "2018-11-12_sample_5_1.csv",
+  "base_sha256": "b5a5e6817b88d2f561336b1c38d077b647913b68b52f18e3957525b0b92988df",
+  "base_requests": 10700,
+  "sample_fraction": 0.05,
+  "fleet": 200,
+  "event_requests": 200,
+  "event_start": 64800,
+  "event_end": 66000,
+  "seed": 0,
+  "scoring_start": 28800,
+  "scoring_end": 86400,
+  "cases": [
+    {
+      "key": "midtown",
+      "label": "Midtown Center",
+      "zone_id": 36,
+      "origin_node": 1078,
+      "request_file": "2018-11-12_sample_5_1_event_midtown_1800_20min_seed0.csv",
+      "source_sha256": "935d17a779f6037566b312e839ee17b5f512e4190693ac07ca853f043d11aebc",
+      "destination_pool_trips": 518
+    },
+    {
+      "key": "flatiron",
+      "label": "Flatiron",
+      "zone_id": 16,
+      "origin_node": 1334,
+      "request_file": "2018-11-12_sample_5_1_event_flatiron_1800_20min_seed0.csv",
+      "source_sha256": "d5da673484af858afa109cfe656ece485cdf5da480495e262c65d16f76936b2a",
+      "destination_pool_trips": 217
+    }
+  ],
+  "runs": [
+    {
+      "location": "midtown",
+      "policy": "greedy",
+      "scenario": "monday_sample5_fleet200_midtown_greedy_seed0"
+    },
+    {
+      "location": "flatiron",
+      "policy": "greedy",
+      "scenario": "monday_sample5_fleet200_flatiron_greedy_seed0"
+    },
+    {
+      "location": "midtown",
+      "policy": "reservation5",
+      "scenario": "monday_sample5_fleet200_midtown_reservation5_seed0"
+    },
+    {
+      "location": "flatiron",
+      "policy": "reservation5",
+      "scenario": "monday_sample5_fleet200_flatiron_reservation5_seed0"
+    },
+    {
+      "location": "midtown",
+      "policy": "reservation15",
+      "scenario": "monday_sample5_fleet200_midtown_reservation15_seed0"
+    },
+    {
+      "location": "flatiron",
+      "policy": "reservation15",
+      "scenario": "monday_sample5_fleet200_flatiron_reservation15_seed0"
+    }
+  ],
+  "notes": [
+    "Fixed count: uniform times conditional on a homogeneous Poisson process count of 200.",
+    "Paired arrival times and destination quantiles across venues; background rows precede appended events at tied simulation steps.",
+    "Gaussian is an oracle benchmark including injected demand. Different query intervals yield different deterministic noise draws.",
+    "Surge Reservation threshold 50 and cushion 8 scale the prior 100 and 15; rates, fractions and timing retained."
+  ]
+}

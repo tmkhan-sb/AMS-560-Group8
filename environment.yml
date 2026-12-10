@@ -1,0 +1,11 @@
+# Conda environment for AMS-560-Group8: Python 3.10 + OpenMP, then the packages in requirements.txt.
+#   conda env create -f environment.yml && conda activate fresh
+name: fresh
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - llvm-openmp            # libomp.dylib, needed by the pip xgboost wheel on macOS
+  - pip
+  - pip:
+      - -r requirements.txt

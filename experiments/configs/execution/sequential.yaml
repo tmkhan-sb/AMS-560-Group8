@@ -1,0 +1,6 @@
+# How runs are executed; must not change results.
+n_parallel_sim: 1
+n_cpu_per_sim: 1
+evaluate: 1
+log_level: info
+keep_old: true      # skip a run that already has final_state.csv in its results folder

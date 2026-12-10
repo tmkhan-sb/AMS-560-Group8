@@ -1,0 +1,265 @@
+from __future__ import annotations
+
+import importlib
+
+import typing as tp
+if tp.TYPE_CHECKING:
+    from src.FleetSimulationBase import FleetSimulationBase
+    from src.routing.road.NetworkBase import NetworkBase
+    from src.fleetctrl.FleetControlBase import FleetControlBase
+    from src.broker.BrokerBase import BrokerBase
+    from src.ptctrl.PTControlBase import PTControlBase
+    from src.demand.TravelerModels import RequestBase
+    from src.fleetctrl.repositioning.RepositioningBase import RepositioningBase
+    from src.fleetctrl.reservation.ReservationBase import ReservationBase
+    from src.fleetctrl.pooling.batch.BatchAssignmentAlgorithmBase import BatchAssignmentAlgorithmBase
+    from src.fleetctrl.forecast.ForecastZoneSystemBase import ForecastZoneSystemBase
+
+# possibly load additional content from development content
+try:
+    dev_content = importlib.import_module("dev.misc.init_modules")
+    print("Loading modules from development content.")
+except ModuleNotFoundError:
+    dev_content = None
+
+
+# -------------------------------------------------------------------------------------------------------------------- #
+# function to load class from specific module based on dictionary entries
+def load_module(module_dict, module_str, module_type_str):
+    tmp = module_dict.get(module_str)
+    if tmp is not None:
+        module_name, class_name = tmp
+        sim_module = importlib.import_module(module_name)
+        sim_class = getattr(sim_module, class_name)
+        return sim_class
+    else:
+        raise IOError(f"{module_type_str} {module_str} is invalid!")
+
+# -------------------------------------------------------------------------------------------------------------------- #
+# function to get possibilties to load class from specific module
+def get_src_simulation_environments():
+    # FleetPy simulation environments
+    sim_env_dict = {}  # str -> (module path, class name)
+    sim_env_dict["ImmediateDecisionsSimulation"] = ("src.ImmediateDecisionsSimulation", "ImmediateDecisionsSimulation")
+    # add development content
+    if dev_content is not None:
+        dev_sim_env_dict = dev_content.add_dev_simulation_environments()
+        sim_env_dict.update(dev_sim_env_dict)
+    return sim_env_dict
+
+def get_src_routing_engines():
+    # FleetPy routing engine options
+    re_dict = {}  # str -> (module path, class name)
+    re_dict["NetworkTTMatrix"] = ("src.routing.road.NetworkTTMatrix", "NetworkTTMatrix")
+    # add development content
+    if dev_content is not None:
+        dev_re_dict = dev_content.add_dev_routing_engines()
+        re_dict.update(dev_re_dict)
+    return re_dict
+
+def get_src_request_modules():
+    # FleetPy request model options
+    rm_dict = {}  # str -> (module path, class name)
+    rm_dict["BasicRequest"] = ("src.demand.TravelerModels", "BasicRequest")
+    # add development content
+    if dev_content is not None:
+        dev_rm_dict = dev_content.add_request_models()
+        rm_dict.update(dev_rm_dict)
+    return rm_dict
+    
+def get_src_fleet_control_modules():
+    # FleetPy fleet control options
+    op_dict = {}  # str -> (module path, class name)
+    op_dict["PoolingIRSOnly"] = ("src.fleetctrl.PoolingIRSOnly", "PoolingInsertionHeuristicOnly")
+    # add development content
+    if dev_content is not None:
+        dev_op_dict = dev_content.add_fleet_control_modules()
+        op_dict.update(dev_op_dict)
+    return op_dict
+
+def get_src_broker_modules():
+    # FleetPy broker options
+    broker_dict = {}  # str -> (module path, class name)
+    broker_dict["BrokerBasic"] = ("src.broker.BrokerBasic", "BrokerBasic")
+    # add development content
+    if dev_content is not None:
+        dev_broker_dict = dev_content.add_broker_modules()
+        broker_dict.update(dev_broker_dict)
+    return broker_dict
+
+def get_src_pt_control_modules():
+    # FleetPy pt control options
+    ptc_dict = {}  # str -> (module path, class name)
+    # add development content
+    if dev_content is not None:
+        dev_ptc_dict = dev_content.add_pt_control_modules()
+        ptc_dict.update(dev_ptc_dict)
+    return ptc_dict
+
+def get_src_repositioning_strategies():
+    repo_dict = {}  # str -> (module path, class name)
+    repo_dict["GreedyZoneRepositioning"] = ("src.fleetctrl.repositioning.GreedyZoneRepositioning", "GreedyZoneRepositioning")
+    repo_dict["ResponsiveZoneRepositioning"] = ("src.fleetctrl.repositioning.ResponsiveZoneRepositioning", "ResponsiveZoneRepositioning")
+    repo_dict["ReservedSurgeRepositioning"] = ("src.fleetctrl.repositioning.ReservedSurgeRepositioning", "ReservedSurgeRepositioning")
+    repo_dict["CommittedSurgeRepositioning"] = ("src.fleetctrl.repositioning.CommittedSurgeRepositioning", "CommittedSurgeRepositioning")
+    repo_dict["EventAwareRepositioning"] = ("src.fleetctrl.repositioning.EventAwareRepositioning", "EventAwareRepositioning")
+    # add development content
+    if dev_content is not None:
+        dev_repo_dict = dev_content.add_repositioning_modules()
+        repo_dict.update(dev_repo_dict)
+    return repo_dict
+
+def get_src_reservation_strategies():
+    # FleetPy reservation control strategy options
+    res_dict = {}  # str -> (module path, class name)
+    res_dict["RollingHorizon"] = ("src.fleetctrl.reservation.RollingHorizon", "RollingHorizonReservation")
+    # add development content
+    if dev_content is not None:
+        dev_res_dict = dev_content.add_reservation_strategy_modules()
+        res_dict.update(dev_res_dict)
+    return res_dict
+
+def get_src_ride_pooling_batch_optimizers():
+    # FleetPy ride pooling optimization strategy options
+    rbo_dict = {}  # str -> (module path, class name)
+    # add development content
+    if dev_content is not None:
+        dev_rbo_dict = dev_content.add_ride_pooling_batch_optimizer_modules()
+        rbo_dict.update(dev_rbo_dict)
+    return rbo_dict
+
+def get_src_forecast_models():
+    # FleetPy forecast strategy options
+    fc_dict = {}  # str -> (module path, class name)
+    fc_dict["GaussianNoiseForecast"] = ("src.fleetctrl.forecast.GaussianNoiseForecast", "GaussianNoiseForecast")
+    fc_dict["XGBoostDemandForecast"] = ("src.fleetctrl.forecast.XGBoostDemandForecast", "XGBoostDemandForecast")
+    fc_dict["XGBoostGaussianEventForecast"] = ("src.fleetctrl.forecast.XGBoostGaussianEventForecast", "XGBoostGaussianEventForecast")
+    # add development content
+    if dev_content is not None:
+        dev_fc_dict = dev_content.add_forecast_models()
+        dev_fc_dict.update(dev_fc_dict)
+    return fc_dict
+
+# -------------------------------------------------------------------------------------------------------------------- #
+# functions for the different modules
+def load_simulation_environment(scenario_parameters) -> FleetSimulationBase:
+    """This function returns the simulation environment module.
+
+    :param scenario_parameters: scenario parameters with 'sim_env' attribute
+    :return: FleetSimulation instance
+    """
+    sim_env_str = scenario_parameters.get("sim_env")
+    # FleetPy simulation environments
+    sim_env_dict = get_src_simulation_environments()
+    # load simulation environment instance
+    sim_env_class = load_module(sim_env_dict, sim_env_str, "Simulation environment")
+    return sim_env_class(scenario_parameters)
+
+
+def load_routing_engine(network_type, network_dir, network_dynamics_file_name=None) -> NetworkBase:
+    """ This function loads the specific network defined in the config file
+    routing_engine.add_init() is not called here! (TODO!?)
+    :param network_type: str network_type defined by G_NETWORK_TYPE in config
+    :param network_dir: path to corresponding network folder
+    :param network_dynamics_file_name: name of network dynamic file to load
+    :return: routing engine obj
+    """
+    # FleetPy routing engine options
+    re_dict = get_src_routing_engines()
+    # load routing engine instance
+    re_class = load_module(re_dict, network_type, "Network module")
+    return re_class(network_dir, network_dynamics_file_name=network_dynamics_file_name)
+
+
+def load_request_module(rq_type_string) -> RequestBase:
+    """This function initiates the required fleet control module and returns the Request class, which can be used
+    to generate a fleet control instance.
+
+    :param rq_type_string: string that determines which request type should be used
+    :return: Request class
+    """
+    # FleetPy request model options
+    rm_dict = get_src_request_modules()
+    # get request class
+    return load_module(rm_dict, rq_type_string, "Request module")
+
+
+def load_fleet_control_module(op_fleet_control_class_string) -> FleetControlBase:
+    """This function initiates the required fleet control module and returns the FleetControl class, which can be used
+    to generate a fleet control instance.
+
+    :param op_fleet_control_class_string: string that determines which fleet control should be used
+    :return: FleetControl class
+    """
+    # FleetPy fleet control options
+    op_dict = get_src_fleet_control_modules()
+    # get fleet control class
+    return load_module(op_dict, op_fleet_control_class_string, "Fleet control module")
+
+
+def load_broker_module(broker_type) -> BrokerBase:
+    """This function initiates the required broker module and returns the Broker class, which can be used
+    to generate a broker instance.
+
+    :param broker_type: string that determines which broker should be used
+    :return: Broker class
+    """
+    # FleetPy broker options
+    broker_dict = get_src_broker_modules()
+    # get broker class
+    return load_module(broker_dict, broker_type, "Broker module")
+
+def load_pt_control_module(pt_control_type) -> PTControlBase:
+    """This function initiates the required pt control module and returns the PTControl class, which can be used
+    to generate a pt operator instance.
+
+    :param pt_control_type: string that determines which pt control should be used
+    :return: PTControl class
+    """
+    # FleetPy pt control options
+    ptc_dict = get_src_pt_control_modules()
+    # get pt control class
+    return load_module(ptc_dict, pt_control_type, "PT control module")
+
+def load_repositioning_strategy(op_repo_class_string) -> RepositioningBase:
+    """This function chooses the repositioning module that should be loaded.
+
+    :param op_repo_class_string: string that determines which repositioning strategy will be used
+    :return: Repositioning class
+    """
+    # FleetPy repositioning options
+    repo_dict = get_src_repositioning_strategies()
+    # get repositioning class
+    return load_module(repo_dict, op_repo_class_string, "Repositioning module")
+
+
+def load_reservation_strategy(op_reservation_class_string) -> ReservationBase:
+    """This function chooses the strategy to treat reservation requests that should be loaded
+    :param op_reservation_class_string: string that determines the reservation strategy
+    :return: Reservation class
+    """
+    # FleetPy reservation control strategy options
+    res_dict = get_src_reservation_strategies()
+    # get reservation strategy class
+    return load_module(res_dict, op_reservation_class_string, "Reservation handling module")
+
+
+def load_ride_pooling_batch_optimizer(op_batch_optimizer_string) -> BatchAssignmentAlgorithmBase:
+    """ this function loads the optimizer for solving the ride-pooling assignment problem
+    :param op_batch_optimizer_string: string determining the optimizer
+    :return: RidePoolingBatchOptimizationClass
+    """
+    # FleetPy ride pooling optimization strategy options
+    rbo_dict = get_src_ride_pooling_batch_optimizers()
+    # get ridepooling batch optimizer class
+    return load_module(rbo_dict, op_batch_optimizer_string, "Ridepooling batch optimizer module")
+
+def load_forecast_model(fc_model_string) -> ForecastZoneSystemBase:
+    """ this function loads the demand forecast model used for example within the repositioning moduel
+    :param op_batch_optimizer_string: string determining the optimizer
+    :return: RidePoolingBatchOptimizationClass
+    """
+    # FleetPy ride pooling optimization strategy options
+    fc_dict = get_src_forecast_models()
+    # get ridepooling batch optimizer class
+    return load_module(fc_dict, fc_model_string, "Demand forecast module")

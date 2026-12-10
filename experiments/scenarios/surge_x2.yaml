@@ -1,0 +1,17 @@
+# Reproduces surge_policy_comparison X2: XGBoost background scale x2, 3 policies x 2 venues.
+study: surge_x2
+layers:                       # composed in order; each parameter may be set by only one layer
+  - base
+  - demand/monday_2018-11-12
+  - fleet/fleet200_uniform
+  - policy_configs/forecaster/xgboost_gaussian_event_x2
+vary:                         # one run per combination; the first key is the outer loop
+  repositioning:
+    - policy_configs/repositioning/greedy_15
+    - policy_configs/repositioning/surge_reservation_5
+    - policy_configs/repositioning/surge_reservation_15
+  events:
+    - events/midtown_1800_200
+    - events/flatiron_1800_200
+name: "{demand}_{sample}_{fleet}_{events}_{repositioning}_seed{random_seed}_{forecaster}"
+execution: execution/sequential

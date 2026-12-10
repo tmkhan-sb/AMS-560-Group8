@@ -1,0 +1,31 @@
+# FleetPy world shared by every experiment: simulator, road network, service rules.
+# The traffic travel-time factor is fixed by design (not an experimental variable).
+_meta: {tag: base}
+sim_env: ImmediateDecisionsSimulation
+network_type: NetworkTTMatrix
+network_name: Manhattan_2019_corrected
+nw_dynamic_f: 2018-11-12_mean_tt_factor_hourly.csv
+zone_system_name: Manhattan_Taxi_Zones_repositioning
+start_time: 0
+end_time: 86400
+time_step: 30
+random_seed: 0
+user_max_decision_time: 0
+route_output_flag: false
+replay_flag: false
+nr_mod_operators: 1
+rq_type: BasicRequest
+op_module: PoolingIRSOnly
+op_vr_control_func_dict:
+  func_key: distance_and_user_times_man
+  vot: 0.45833
+  dc: 0.0694
+op_min_wait_time: 0
+op_max_wait_time: 480
+op_max_detour_time_factor: 40
+op_const_boarding_time: 30
+op_add_boarding_time: 0
+op_base_fare: 0
+op_distance_fare: 0
+op_time_fare: 0
+op_min_standard_fare: 100

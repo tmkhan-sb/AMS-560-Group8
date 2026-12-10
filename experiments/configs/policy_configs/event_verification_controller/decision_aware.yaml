@@ -1,0 +1,12 @@
+# Event-aware verification controller (EventAwareRepositioning). Not used by X2.
+# It is itself a repositioning method today; once the controller hands commands to the
+# surge repositioner, the op_repo_* keys move to the repositioning layer.
+_meta: {tag: decision_aware}
+op_repo_method: EventAwareRepositioning
+op_repo_timestep: 900
+op_repo_horizons: [0, 900]
+op_repo_lock: false
+op_event_policy: decision_aware
+op_event_optimizer: single
+op_event_module_dir: ${root}/event_processing
+# op_event_scenario_path comes from the stream/threat-model layer (planned)

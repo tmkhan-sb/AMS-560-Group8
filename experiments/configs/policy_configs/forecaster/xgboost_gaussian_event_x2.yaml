@@ -1,0 +1,4 @@
+# X2 calibration: background scale doubled, everything else identical.
+extends: xgboost_gaussian_event
+_meta: {tag: hybrid_x2}
+op_forecast_scale: 0.1

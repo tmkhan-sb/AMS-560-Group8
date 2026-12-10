@@ -1,0 +1,4 @@
+# 200 event pickups at flatiron, 18:00-18:20, merged into the 5% Monday sample.
+_meta: {tag: flatiron, sample: sample5}
+rq_file: 2018-11-12_sample_5_1_event_flatiron_1800_20min_seed0.csv
+op_forecast_event_requests_path: ${data}/events/surge_x2/flatiron_added_requests.csv

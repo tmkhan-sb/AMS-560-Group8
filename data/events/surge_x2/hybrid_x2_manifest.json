@@ -1,0 +1,48 @@
+{
+  "runs": [
+    {
+      "location": "midtown",
+      "policy": "greedy",
+      "scenario": "monday_sample5_fleet200_midtown_greedy_seed0_hybrid_x2",
+      "forecast_mode": "hybrid_x2"
+    },
+    {
+      "location": "flatiron",
+      "policy": "greedy",
+      "scenario": "monday_sample5_fleet200_flatiron_greedy_seed0_hybrid_x2",
+      "forecast_mode": "hybrid_x2"
+    },
+    {
+      "location": "midtown",
+      "policy": "reservation5",
+      "scenario": "monday_sample5_fleet200_midtown_reservation5_seed0_hybrid_x2",
+      "forecast_mode": "hybrid_x2"
+    },
+    {
+      "location": "flatiron",
+      "policy": "reservation5",
+      "scenario": "monday_sample5_fleet200_flatiron_reservation5_seed0_hybrid_x2",
+      "forecast_mode": "hybrid_x2"
+    },
+    {
+      "location": "midtown",
+      "policy": "reservation15",
+      "scenario": "monday_sample5_fleet200_midtown_reservation15_seed0_hybrid_x2",
+      "forecast_mode": "hybrid_x2"
+    },
+    {
+      "location": "flatiron",
+      "policy": "reservation15",
+      "scenario": "monday_sample5_fleet200_flatiron_reservation15_seed0_hybrid_x2",
+      "forecast_mode": "hybrid_x2"
+    }
+  ],
+  "background_model": "same saved median XGBoost, sample scale 0.05 \u00d7 calibration multiplier 2 = 0.10",
+  "event_model": "Gaussian event-only oracle, relative std 0.2, seed 0, scale 1",
+  "background_destinations": "causal background request OD observations; event requests excluded",
+  "loaded_window_only": true,
+  "built_in_xgboost_uplift": false,
+  "sample_fraction": 0.05,
+  "background_multiplier": 2,
+  "only_changed_parameter": "op_forecast_scale: 0.05 -> 0.10; event oracle scale remains 1"
+}

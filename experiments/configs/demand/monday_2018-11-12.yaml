@@ -1,0 +1,5 @@
+# Which TLC day is simulated. The request file itself comes from the events layer,
+# because event riders are merged into the day's background sample.
+_meta: {tag: monday}
+demand_name: Manhattan_2018
+op_forecast_start_date: '2018-11-12'   # forecaster calendar date = simulated day

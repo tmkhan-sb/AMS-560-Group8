@@ -1,0 +1,4 @@
+# Same as surge_reservation_5, deciding every 15 minutes.
+extends: surge_reservation_5
+_meta: {tag: reservation15}
+op_repo_timestep: 900

@@ -1,0 +1,64 @@
+zone_id,taxi_zone,zone_name
+0,4,Alphabet City
+1,12,Battery Park
+2,13,Battery Park City
+3,24,Bloomingdale
+4,41,Central Harlem
+5,42,Central Harlem North
+6,43,Central Park
+7,45,Chinatown
+8,48,Clinton East
+9,50,Clinton West
+10,68,East Chelsea
+11,74,East Harlem North
+12,75,East Harlem South
+13,79,East Village
+14,87,Financial District North
+15,88,Financial District South
+16,90,Flatiron
+17,100,Garment District
+18,107,Gramercy
+19,113,Greenwich Village North
+20,114,Greenwich Village South
+21,116,Hamilton Heights
+22,120,Highbridge Park
+23,125,Hudson Sq
+24,127,Inwood
+25,128,Inwood Hill Park
+26,137,Kips Bay
+27,140,Lenox Hill East
+28,141,Lenox Hill West
+29,142,Lincoln Square East
+30,143,Lincoln Square West
+31,144,Little Italy/NoLiTa
+32,148,Lower East Side
+33,151,Manhattan Valley
+34,152,Manhattanville
+35,158,Meatpacking/West Village West
+36,161,Midtown Center
+37,162,Midtown East
+38,163,Midtown North
+39,164,Midtown South
+40,166,Morningside Heights
+41,170,Murray Hill
+42,186,Penn Station/Madison Sq West
+43,209,Seaport
+44,211,SoHo
+45,224,Stuy Town/Peter Cooper Village
+46,229,Sutton Place/Turtle Bay North
+47,230,Times Sq/Theatre District
+48,231,TriBeCa/Civic Center
+49,232,Two Bridges/Seward Park
+50,233,UN/Turtle Bay South
+51,234,Union Sq
+52,236,Upper East Side North
+53,237,Upper East Side South
+54,238,Upper West Side North
+55,239,Upper West Side South
+56,243,Washington Heights North
+57,244,Washington Heights South
+58,246,West Chelsea/Hudson Yards
+59,249,West Village
+60,261,World Trade Center
+61,262,Yorkville East
+62,263,Yorkville West

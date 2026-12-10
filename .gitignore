@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+*.pyc
+results/
+
+# demand files after 2018-11-15 stay local (kept to keep the repo small)
+data/demand/2018-11-16*
+data/demand/2018-11-17*
+data/demand/2018-11-18*
+data/demand/2018-11-11_to_2018-11-18_requests.csv
