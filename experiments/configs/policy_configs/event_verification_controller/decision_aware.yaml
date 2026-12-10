@@ -11,3 +11,4 @@ op_event_check_cost: 6.25             # $ per verification (about 15 min of a di
 op_event_timestep: 900                # controller step (s); the surge repositioner keeps its own op_repo_timestep
 op_event_module_dir: ${root}/event_processing
 op_event_ingestor_config: ${root}/event_processing/file_event_ingestor_config.json
+pricer_backend: port
