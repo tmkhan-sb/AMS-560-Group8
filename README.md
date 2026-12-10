@@ -36,6 +36,7 @@ python experiments/run.py experiments/scenarios/surge_x2.yaml             # run 
 ```
 
 `keep_old: true` (in `configs/execution/sequential.yaml`) skips any run that already has a `final_state.csv` in its results folder.
+
 ## Demand model (XGBoost)
 
 The forecaster loads the trained models from `data/models/xgboost/`. They were produced by the code in
@@ -61,6 +62,7 @@ access token (PredictHQ is a licensed data source). The TLC trip files are publi
 export PREDICTHQ_TOKEN=...
 python Demand_Predictor/data_pipeline.py
 ```
+
 ## Building a config
 
 A scenario lists layers. `compose.py` merges them in order, and refuses a key that two layers both set,
