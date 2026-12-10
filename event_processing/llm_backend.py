@@ -19,10 +19,11 @@ from __future__ import annotations
 
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))  # allow `python -I`
 import json
+import math
 import re
 import urllib.error
 import urllib.request
-from typing import Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Union
 
 DEFAULT_LOCAL_MODEL = "qwen3:8b"            # Ollama tag; use "Qwen/Qwen3-8B" for vLLM
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
@@ -39,6 +40,28 @@ EXTRACT_SCHEMA = {
     "required": ["event_type", "location_name", "end_time", "magnitude"],
     "additionalProperties": False,
 }
+BATCH_EXTRACT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer"},
+                    "event_type": {"type": ["string", "null"]},
+                    "location_name": {"type": ["string", "null"]},
+                    "end_time": {"type": ["string", "null"]},
+                    "magnitude": {"type": ["integer", "null"]},
+                },
+                "required": ["id", "event_type", "location_name", "end_time", "magnitude"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["items"],
+    "additionalProperties": False,
+}
 PARAPHRASE_SCHEMA = {
     "type": "object",
     "properties": {"variants": {"type": "array", "items": {"type": "string"}}},
@@ -49,40 +72,93 @@ STYLE = {"twitter": "a casual tweet under 200 characters", "news": "one or two s
          "feed": "one terse line from an automated venue feed", "trusted": "one line from an official venue statement"}
 
 
+def _safe_int(val: Any, default: int) -> int:
+    if isinstance(val, dict):
+        for k in ("max_tokens", "max_output_tokens", "num_predict", "value", "tokens"):
+            if k in val:
+                val = val[k]
+                break
+        else:
+            return default
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        if isinstance(val, float) and not math.isfinite(val):
+            return default
+        return max(1, int(float(val))) if isinstance(val, str) else max(1, int(val))
+    except (TypeError, ValueError):
+        return default
+
+
+def _normalize_call_args(
+    schema: Any,
+    max_tokens: Any,
+    default_tokens: int,
+) -> tuple[Optional[dict], int]:
+    """Tolerate callers passing (schema, max_tokens) or (max_tokens, schema) in either order."""
+    if isinstance(schema, (int, float)) and not isinstance(schema, bool) and (
+        isinstance(max_tokens, dict) or max_tokens is None
+    ):
+        schema, max_tokens = max_tokens, schema
+    norm_schema = schema if isinstance(schema, dict) else None
+    norm_tokens = _safe_int(max_tokens, default_tokens)
+    return norm_schema, norm_tokens
+
+
 # ---------------------------------------------------------------- shared prompts
-def report_prompt(event_desc: str, source_type: str, mention: Set[str], fields: Dict[str, str]):
+def report_prompt(event_desc: str, source_type: str, mention: Any, fields: Optional[Dict[str, Any]]):
+    mention_list = [str(m) for m in ([mention] if isinstance(mention, str) else (mention or ()))]
+    f = fields if isinstance(fields, dict) else {}
+    style_desc = STYLE.get(str(source_type or "").lower(), "one concise report line")
     system = ("You write short synthetic social/news text for a transportation research simulation. "
               "Output only the text, no quotes or commentary.")
-    user = (f"Event: {event_desc}.\nWrite {STYLE[source_type]} about it. It must state these attributes exactly "
-            f"as given: {', '.join(sorted(mention))}. Use the venue name '{fields['venue']}', the time '{fields['time']}' "
-            f"and the attendance '{fields['mag']}' verbatim where mentioned. Do not mention the other attributes.")
+    user = (f"Event: {event_desc}.\nWrite {style_desc} about it. It must state these attributes exactly "
+            f"as given: {', '.join(sorted(mention_list))}. Use the venue name '{f.get('venue', '')}', the time '{f.get('time', '')}' "
+            f"and the attendance '{f.get('mag', '')}' verbatim where mentioned. Do not mention the other attributes.")
     return system, user
 
 
-def extract_prompt(text: str, known_names: List[str]):
+def extract_prompt(text: Any, known_names: Optional[List[str]]):
+    names = list(known_names or [])
+    if isinstance(text, (list, tuple)):
+        items = [{"id": i, "text": str(t)} for i, t in enumerate(text)]
+        system = ("Extract event attributes for EACH report in the JSON array. Return location_name only as one of the "
+                  "known names (exact spelling) or null. end_time is the time the event ENDS in 24-hour HH:MM. "
+                  "Never guess values that are not in the text. Answer with JSON only.")
+        user = f"Known venue/zone names: {json.dumps(names)}\n\nReports: {json.dumps(items, separators=(',', ':'))}"
+        return system, user
     system = ("Extract event attributes from a short report. Return location_name only as one of the known "
               "names (exact spelling) or null. end_time is the time the event ENDS in 24-hour HH:MM. "
               "Never guess values that are not in the text. Answer with JSON only.")
-    user = f"Known venue/zone names: {json.dumps(known_names)}\n\nReport: {text}"
+    user = f"Known venue/zone names: {json.dumps(names)}\n\nReport: {text}"
     return system, user
 
 
 def paraphrase_prompt(template: str, source_type: str, n: int):
+    count = _safe_int(n, 20)
     system = ("You rewrite message templates for a transportation research simulation. Answer with JSON only.")
-    user = (f"Rewrite this {source_type} message template in {n} different natural styles. Keep every placeholder "
+    user = (f"Rewrite this {source_type} message template in {count} different natural styles. Keep every placeholder "
             f"token exactly as written and unchanged: {', '.join(PLACEHOLDERS)}. Do not add numbers, times or "
-            f"place names. Return {{\"variants\": [...]}} with {n} strings.\n\nTemplate: {template}")
+            f"place names. Return {{\"variants\": [...]}} with {count} strings.\n\nTemplate: {template}")
     return system, user
 
 
-def _loads_lenient(text: str) -> dict:
-    """Parse JSON from model output, tolerating <think> blocks and code fences."""
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.S).strip()
+def _loads_lenient(text: Any) -> Any:
+    """Parse JSON from model output, tolerating dicts, lists, <think> blocks, and code fences."""
+    if isinstance(text, (dict, list)):
+        return text
+    if text is None:
+        return {}
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", errors="replace")
+    cleaned = re.sub(r"<think>.*?</think>", "", str(text), flags=re.S).strip()
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.S).strip()
+    if not cleaned:
+        return {}
     try:
-        return json.loads(text)
+        return json.loads(cleaned)
     except json.JSONDecodeError:
-        m = re.search(r"\{.*\}", text, flags=re.S)
+        m = re.search(r"(\{.*\}|\[.*\])", cleaned, flags=re.S)
         if not m:
             raise
         return json.loads(m.group(0))
@@ -93,12 +169,37 @@ def valid_variant(template: str, variant: str) -> bool:
         all(variant.count(ph) == template.count(ph) for ph in PLACEHOLDERS)
 
 
+def _unpack_batch_extract(out: Any, n: int) -> List[dict]:
+    empty = {"event_type": None, "location_name": None, "end_time": None, "magnitude": None}
+    results = [dict(empty) for _ in range(n)]
+    items = out.get("items") if isinstance(out, dict) else (out if isinstance(out, list) else [])
+    if not isinstance(items, list):
+        return results
+    for pos, entry in enumerate(items):
+        if not isinstance(entry, dict):
+            continue
+        idx = entry.get("id", pos if len(items) == n else None)
+        try:
+            idx_int = int(idx)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= idx_int < n:
+            results[idx_int] = {
+                "event_type": entry.get("event_type"),
+                "location_name": entry.get("location_name"),
+                "end_time": entry.get("end_time"),
+                "magnitude": entry.get("magnitude"),
+            }
+    return results
+
+
 # ---------------------------------------------------------------- local open-weight model
 class LocalModelBackend:
     def __init__(self, model: str = DEFAULT_LOCAL_MODEL, endpoint: str = "http://localhost:11434",
                  kind: str = "ollama", think: Optional[bool] = False, timeout: float = 180.0):
         assert kind in ("ollama", "vllm"), kind
-        self.model, self.endpoint, self.kind, self.think, self.timeout = model, endpoint.rstrip("/"), kind, think, timeout
+        self.model, self.endpoint, self.kind, self.think = model, endpoint.rstrip("/"), kind, think
+        self.timeout = float(timeout) if timeout is not None else 180.0
 
     def _post(self, path: str, payload: dict) -> dict:
         req = urllib.request.Request(self.endpoint + path, data=json.dumps(payload).encode(),
@@ -111,32 +212,46 @@ class LocalModelBackend:
         except urllib.error.URLError as e:
             raise RuntimeError(f"cannot reach {self.endpoint}: {e.reason}. Is the model server running?") from e
 
-    def _chat(self, system: str, user: str, schema: Optional[dict] = None, max_tokens: int = 512) -> str:
-        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    def _chat(self, system: str, user: str, schema: Optional[dict] = None, max_tokens: int = 512, **_kw) -> str:
+        norm_schema, norm_tokens = _normalize_call_args(schema, max_tokens, 512)
+        messages = [{"role": "system", "content": str(system)}, {"role": "user", "content": str(user)}]
         if self.kind == "ollama":
             payload = {"model": self.model, "messages": messages, "stream": False,
-                       "options": {"temperature": 0, "num_predict": max_tokens}}
+                       "options": {"temperature": 0, "num_predict": norm_tokens}}
             if self.think is not None:
                 payload["think"] = self.think            # Qwen3: thinking off for extraction
-            if schema:
-                payload["format"] = schema               # Ollama structured output
+            if norm_schema:
+                payload["format"] = norm_schema          # Ollama structured output
             return self._post("/api/chat", payload)["message"]["content"]
-        payload = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": max_tokens}
+        payload = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": norm_tokens}
         if self.think is not None:
             payload["chat_template_kwargs"] = {"enable_thinking": self.think}   # vLLM + Qwen3
-        if schema:
-            payload["response_format"] = {"type": "json_schema", "json_schema": {"name": "out", "schema": schema}}
+        if norm_schema:
+            payload["response_format"] = {"type": "json_schema", "json_schema": {"name": "out", "schema": norm_schema}}
         return self._post("/v1/chat/completions", payload)["choices"][0]["message"]["content"]
+
+    def _call(self, system: str, user: str, schema: Optional[dict] = None, max_tokens: int = 512, **kw):
+        norm_schema, norm_tokens = _normalize_call_args(schema, max_tokens, 512)
+        text = self._chat(system, user, schema=norm_schema, max_tokens=norm_tokens, **kw)
+        return _loads_lenient(text) if norm_schema else re.sub(r"<think>.*?</think>", "", str(text), flags=re.S).strip()
 
     def write_report(self, event_desc: str, source_type: str, mention: Set[str], fields: Dict[str, str]) -> str:
         return re.sub(r"<think>.*?</think>", "", self._chat(*report_prompt(event_desc, source_type, mention, fields), max_tokens=200), flags=re.S).strip().strip('"')
 
-    def extract(self, text: str, known_names: List[str]) -> dict:
+    def extract(self, text: Union[str, List[str]], known_names: Optional[List[str]] = None) -> Union[dict, List[dict]]:
+        if isinstance(text, (list, tuple)):
+            if not text:
+                return []
+            out = _loads_lenient(
+                self._chat(*extract_prompt(list(text), known_names), schema=BATCH_EXTRACT_SCHEMA, max_tokens=min(1600, 120 * len(text) + 64))
+            )
+            return _unpack_batch_extract(out, len(text))
         return _loads_lenient(self._chat(*extract_prompt(text, known_names), schema=EXTRACT_SCHEMA, max_tokens=200))
 
     def paraphrase(self, template: str, source_type: str, n: int = 20) -> List[str]:
         out = _loads_lenient(self._chat(*paraphrase_prompt(template, source_type, n), schema=PARAPHRASE_SCHEMA, max_tokens=2000))
-        return [v for v in out.get("variants", []) if isinstance(v, str) and valid_variant(template, v)]
+        variants = out if isinstance(out, list) else (out.get("variants", []) if isinstance(out, dict) else [])
+        return [v for v in variants if isinstance(v, str) and valid_variant(template, v)]
 
     def describe(self) -> str:
         return f"{self.kind}:{self.model} think={self.think} temperature=0"
@@ -152,29 +267,40 @@ class ClaudeBackend:
         self.client = anthropic.Anthropic()
         self.model, self.effort = model, effort
 
-    def _call(self, system: str, user: str, schema: Optional[dict] = None, max_tokens: int = 1024):
-        output_config = {"effort": self.effort}
-        if schema:
-            output_config["format"] = {"type": "json_schema", "schema": schema}
+    def _call(self, system: str, user: str, schema: Optional[dict] = None, max_tokens: int = 1024, **_kw):
+        norm_schema, norm_tokens = _normalize_call_args(schema, max_tokens, 1024)
+        output_config: Dict[str, Any] = {"effort": self.effort}
+        if norm_schema:
+            output_config["format"] = {"type": "json_schema", "schema": norm_schema}
         resp = self.client.beta.messages.create(
-            model=self.model, max_tokens=max_tokens, system=system,
-            messages=[{"role": "user", "content": user}], output_config=output_config,
+            model=self.model, max_tokens=norm_tokens, system=str(system),
+            messages=[{"role": "user", "content": str(user)}], output_config=output_config,
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
         )
         if resp.stop_reason == "refusal":
             raise RuntimeError(f"request refused: {getattr(resp.stop_details, 'category', None)}")
         text = next(b.text for b in resp.content if b.type == "text")
-        return json.loads(text) if schema else text.strip()
+        return _loads_lenient(text) if norm_schema else text.strip()
 
     def write_report(self, event_desc, source_type, mention, fields) -> str:
         return self._call(*report_prompt(event_desc, source_type, mention, fields), max_tokens=256)
 
-    def extract(self, text, known_names) -> dict:
+    def extract(self, text: Union[str, List[str]], known_names: Optional[List[str]] = None) -> Union[dict, List[dict]]:
+        if isinstance(text, (list, tuple)):
+            if not text:
+                return []
+            out = self._call(
+                *extract_prompt(list(text), known_names),
+                schema=BATCH_EXTRACT_SCHEMA,
+                max_tokens=min(1600, 120 * len(text) + 64),
+            )
+            return _unpack_batch_extract(out, len(text))
         return self._call(*extract_prompt(text, known_names), schema=EXTRACT_SCHEMA, max_tokens=256)
 
     def paraphrase(self, template, source_type, n=20) -> List[str]:
         out = self._call(*paraphrase_prompt(template, source_type, n), schema=PARAPHRASE_SCHEMA, max_tokens=4000)
-        return [v for v in out["variants"] if valid_variant(template, v)]
+        variants = out if isinstance(out, list) else (out.get("variants", []) if isinstance(out, dict) else [])
+        return [v for v in variants if isinstance(v, str) and valid_variant(template, v)]
 
     def describe(self) -> str:
         return f"claude:{self.model} effort={self.effort}"
@@ -190,20 +316,44 @@ class DryRunBackend:
         self._mock = MockExtractor(Zones())
         self._zones = self._mock.zones
 
+    def _call(self, system: str, user: str, schema: Optional[dict] = None, max_tokens: int = 256, **_kw):
+        norm_schema, _ = _normalize_call_args(schema, max_tokens, 256)
+        if not norm_schema:
+            return "READY"
+        props = norm_schema.get("properties") if isinstance(norm_schema, dict) else {}
+        if isinstance(props, dict) and "items" in props:
+            return {"items": []}
+        out: Dict[str, Any] = {}
+        if isinstance(props, dict):
+            if "spam_score" in props:
+                out["spam_score"] = 0.0
+            if "is_injection" in props:
+                out["is_injection"] = False
+            if "contradiction" in props:
+                out["contradiction"] = 0.0
+            if "confidence" in props:
+                out["confidence"] = 0.5
+            for k in ("event_type", "location_name", "start_time", "end_time", "magnitude"):
+                if k in props:
+                    out[k] = None
+        return out
+
     def write_report(self, event_desc, source_type, mention, fields) -> str:
         raise NotImplementedError("dry run cannot write free text; use the template or bank backend")
 
-    def extract(self, text, known_names) -> dict:
+    def extract(self, text: Union[str, List[str]], known_names: Optional[List[str]] = None) -> Union[dict, List[dict]]:
+        if isinstance(text, (list, tuple)):
+            return [self.extract(t, known_names) for t in text]
         import pandas as pd
         from contracts import Report
-        c = self._mock(Report(-1, text, "twitter", "x", pd.Timestamp("2026-01-01")))
+        c = self._mock(Report(-1, str(text or ""), "twitter", "x", pd.Timestamp("2026-01-01")))
         return {"event_type": None,
                 "location_name": self._zones.label(c.location) if c.location is not None else None,
                 "end_time": c.end_time.strftime("%H:%M") if c.end_time is not None else None,
                 "magnitude": c.magnitude}
 
     def paraphrase(self, template, source_type, n=20) -> List[str]:
-        return [f"update: {template}", f"{template} (via {source_type})", f"fyi - {template}"][:n]
+        return [f"update: {template}", f"{template} (via {source_type})", f"fyi - {template}"][:_safe_int(n, 20)]
 
     def describe(self) -> str:
         return "dryrun (regex, no model)"
@@ -247,7 +397,7 @@ if __name__ == "__main__":
     srv = HTTPServer(("127.0.0.1", 0), FakeServer); port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     for kind in ("ollama", "vllm"):
-        be = LocalModelBackend("qwen3:8b", f"http://127.0.0.1:{port}", kind=kind)
+        be = LocalModelBackend("qwen3:8b", f"[http://127.0.0.1](http://127.0.0.1):{port}", kind=kind)
         out = be.extract("concert at Madison Square Garden wraps up around 7:30 PM, crowd of 15,000", ["Madison Square Garden"])
         assert out == {"event_type": None, "location_name": "Madison Square Garden", "end_time": "19:30", "magnitude": 15000}, out
         txt = be.write_report("concert", "twitter", {"location"}, {"venue": "MSG", "time": "7:30 PM", "mag": "1,500", "type": "concert"})

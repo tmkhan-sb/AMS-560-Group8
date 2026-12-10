@@ -20,6 +20,7 @@ import ast
 import copy
 import hashlib
 import html
+import inspect
 import itertools
 import json
 import math
@@ -31,6 +32,7 @@ import unicodedata
 import uuid
 import zlib
 from collections import Counter, OrderedDict, defaultdict, deque
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, fields
 from pathlib import Path
@@ -47,6 +49,105 @@ import pandas as pd
 from contracts import ATTRS, SLOT_MIN, Belief, Claim, Report, Zones, mag_bin, round_slot
 
 DEFAULT_INGESTOR_CONFIG_PATH = "file_event_ingestor_config.json"
+
+
+def _unwrap_scalar(val: Any, keys: Tuple[str, ...], max_depth: int = 4) -> Any:
+    depth = 0
+    while depth < max_depth:
+        depth += 1
+        if isinstance(val, dict):
+            for k in keys:
+                if k in val:
+                    val = val[k]
+                    break
+            else:
+                if len(val) == 1:
+                    val = next(iter(val.values()))
+                else:
+                    return None
+        elif isinstance(val, (list, tuple)):
+            if len(val) == 1:
+                val = val[0]
+            else:
+                return None
+        else:
+            break
+    return val
+
+
+def _coerce_float(val: Any, default: Optional[float] = None) -> Optional[float]:
+    val = _unwrap_scalar(
+        val,
+        ("value", "score", "confidence", "contradiction", "scale", "usage", "rate", "weight", "amount", "magnitude"),
+    )
+    if isinstance(val, bool):
+        return 1.0 if val else 0.0
+    if val is None:
+        return default
+    if isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return default
+        if s.endswith("%"):
+            s = s[:-1].strip()
+        try:
+            v = float(s)
+            return v if math.isfinite(v) else default
+        except ValueError:
+            return default
+    try:
+        v = float(val)
+        return v if math.isfinite(v) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _coerce_int(val: Any, default: Optional[int] = None) -> Optional[int]:
+    val = _unwrap_scalar(
+        val,
+        ("id", "value", "location", "zone", "magnitude", "count", "number_of_people"),
+    )
+    if isinstance(val, bool):
+        return int(val)
+    if val is None:
+        return default
+    if isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return default
+        try:
+            return int(float(s))
+        except ValueError:
+            m = re.search(r"-?\d+", s)
+            if m:
+                try:
+                    return int(m.group(0))
+                except ValueError:
+                    return default
+            return default
+    try:
+        if isinstance(val, float) and not math.isfinite(val):
+            return default
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _coerce_bool(val: Any, default: bool = False) -> bool:
+    val = _unwrap_scalar(val, ("value", "is_injection", "flag", "result"))
+    if isinstance(val, bool):
+        return val
+    if val is None:
+        return default
+    if isinstance(val, (int, float)):
+        return bool(val) if math.isfinite(float(val)) else default
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in ("true", "1", "yes", "y", "t"):
+            return True
+        if s in ("false", "0", "no", "n", "f", "", "null", "none"):
+            return False
+    return default
 
 
 @dataclass
@@ -173,21 +274,51 @@ class IngestorConfig:
         return cls(**cfg_kwargs)
 
     def __post_init__(self):
+        if self.trusted_exempt is None:
+            self.trusted_exempt = set()
+        elif not isinstance(self.trusted_exempt, set):
+            self.trusted_exempt = set(self.trusted_exempt)
+
         if self.use_llm is not None:
-            if isinstance(self.use_llm, bool):
-                self.LLM_usage = 1.0 if self.use_llm else 0.0
-            else:
-                self.LLM_usage = min(1.0, max(0.0, float(self.use_llm)))
+            raw_usage = _coerce_float(self.use_llm, 1.0)
+            self.LLM_usage = min(1.0, max(0.0, float(raw_usage if raw_usage is not None else 1.0)))
         else:
-            if isinstance(self.LLM_usage, bool):
-                self.LLM_usage = 1.0 if self.LLM_usage else 0.0
-            else:
-                self.LLM_usage = min(1.0, max(0.0, float(self.LLM_usage)))
+            raw_usage = _coerce_float(self.LLM_usage, 1.0)
+            self.LLM_usage = min(1.0, max(0.0, float(raw_usage if raw_usage is not None else 1.0)))
         self.use_llm = self.LLM_usage
-        self.llm_max_workers = max(1, int(self.llm_max_workers))
-        self.llm_pack_size = max(1, int(self.llm_pack_size))
-        self.llm_cache_size = max(0, int(self.llm_cache_size))
-        self.max_claims_per_event = max(20, int(self.max_claims_per_event))
+
+        self.llm_usage_scale = min(1.0, max(0.0, float(_coerce_float(self.llm_usage_scale, 0.85) or 0.85)))
+        self.llm_max_deviation = max(0.0, float(_coerce_float(self.llm_max_deviation, 0.15) or 0.0))
+        self.recency_half_life_min = float(_coerce_float(self.recency_half_life_min, 45.0) or 45.0)
+        self.dup_similarity = float(_coerce_float(self.dup_similarity, 0.65) or 0.65)
+        self.dup_discount = float(_coerce_float(self.dup_discount, 0.1) or 0.1)
+        self.same_source_discount = float(_coerce_float(self.same_source_discount, 0.25) or 0.25)
+        self.prior_alpha = float(_coerce_float(self.prior_alpha, 0.05) or 0.05)
+        self.exists_scale = float(_coerce_float(self.exists_scale, 1.2) or 1.2)
+        self.batch_min = max(1, int(_coerce_int(self.batch_min, SLOT_MIN) or SLOT_MIN))
+        self.max_text_len = max(1, int(_coerce_int(self.max_text_len, 1000) or 1000))
+        self.dup_drop_similarity = float(_coerce_float(self.dup_drop_similarity, 0.88) or 0.88)
+        self.verify_weight = float(_coerce_float(self.verify_weight, 2.5) or 2.5)
+        self.rule_penalty = float(_coerce_float(self.rule_penalty, 0.05) or 0.05)
+        self.max_end_horizon_h = float(_coerce_float(self.max_end_horizon_h, 24.0) or 24.0)
+        self.max_attendance = int(_coerce_int(self.max_attendance, 300_000) or 300_000)
+        self.contradiction_penalty = float(_coerce_float(self.contradiction_penalty, 0.15) or 0.15)
+        self.cluster_min_mass = float(_coerce_float(self.cluster_min_mass, 0.6) or 0.6)
+        self.cluster_min_share = float(_coerce_float(self.cluster_min_share, 0.55) or 0.55)
+        self.high_reliability = float(_coerce_float(self.high_reliability, 0.88) or 0.88)
+        self.min_attendance = int(_coerce_int(self.min_attendance, 100) or 100)
+        self.min_exists = float(_coerce_float(self.min_exists, 0.15) or 0.15)
+        self.drop_conf_threshold = float(_coerce_float(self.drop_conf_threshold, 0.75) or 0.75)
+        self.min_impact_confidence = float(_coerce_float(self.min_impact_confidence, 0.12) or 0.12)
+        self.post_event_grace_min = float(_coerce_float(self.post_event_grace_min, 30.0) or 30.0)
+        self.spam_threshold = float(_coerce_float(self.spam_threshold, 0.45) or 0.45)
+        self.spam_repeat_n = max(1, int(_coerce_int(self.spam_repeat_n, 2) or 2))
+        self.spam_repeat_window_min = float(_coerce_float(self.spam_repeat_window_min, 15.0) or 15.0)
+
+        self.llm_max_workers = max(1, int(_coerce_int(self.llm_max_workers, 4) or 4))
+        self.llm_pack_size = max(1, int(_coerce_int(self.llm_pack_size, 8) or 8))
+        self.llm_cache_size = max(0, int(_coerce_int(self.llm_cache_size, 8192) or 8192))
+        self.max_claims_per_event = max(20, int(_coerce_int(self.max_claims_per_event, 200) or 200))
 
 
 # ---------------------------------------------------------------- bounded LRU cache for LLM calls
@@ -251,35 +382,39 @@ class MockExtractor:
                 return z
         return None
 
-    def __call__(self, r: Report) -> Claim:
-        low = r.text.lower()
+    def _extract_one(self, r: Report) -> Claim:
+        raw_text = "" if r.text is None else (
+            json.dumps(r.text, default=str) if isinstance(r.text, (dict, list)) else str(r.text)
+        )
+        ts = _ts_or_none(r.timestamp) or pd.Timestamp.now()
+        low = raw_text.lower()
         loc = self._match_location(low)
-        day = r.timestamp.normalize()
+        day = ts.normalize()
 
         def at_hm(h_raw: int, mi_raw: int, ampm: str) -> pd.Timestamp:
             h = h_raw % 12
             if ampm.upper() == "PM":
                 h += 12
             ts_val = round_slot(day + pd.Timedelta(hours=h, minutes=mi_raw))
-            if ts_val < r.timestamp - pd.Timedelta(hours=6) and ts_val.hour < 6 <= r.timestamp.hour:
+            if ts_val < ts - pd.Timedelta(hours=6) and ts_val.hour < 6 <= ts.hour:
                 ts_val += pd.Timedelta(days=1)
             return ts_val
 
         def at(m) -> pd.Timestamp:
             return at_hm(int(m.group(1)), int(m.group(2) or 0), m.group(3))
 
-        sm = self.START.search(r.text)
+        sm = self.START.search(raw_text)
         start = at(sm) if sm else None
 
-        em_hint = self.END_HINT.search(r.text)
+        em_hint = self.END_HINT.search(raw_text)
         if em_hint and not (sm and em_hint.start(1) == sm.start(1)):
             end = at(em_hint)
         else:
-            em = next((t for t in self.TIME.finditer(r.text) if not (sm and t.start(1) == sm.start(1))), None)
+            em = next((t for t in self.TIME.finditer(raw_text) if not (sm and t.start(1) == sm.start(1))), None)
             end = at(em) if em else None
 
         if end is None:
-            sp = self.SPECIAL_TIME.search(r.text)
+            sp = self.SPECIAL_TIME.search(raw_text)
             if sp:
                 word = sp.group(1).lower()
                 end = round_slot(day + (pd.Timedelta(hours=12) if word == "noon" else pd.Timedelta(days=1)))
@@ -288,7 +423,7 @@ class MockExtractor:
             end += pd.Timedelta(days=1)
 
         mag = None
-        cleaned_for_num = self.TIME.sub(" ", r.text)
+        cleaned_for_num = self.TIME.sub(" ", raw_text)
         for n1, n2, k in self.NUM.findall(cleaned_for_num):
             raw_num = (n1 or n2).replace(",", "")
             v = int(round(float(raw_num) * (1000 if k else 1)))
@@ -296,10 +431,15 @@ class MockExtractor:
                 mag = mag_bin(v)
                 break
 
-        c = Claim(r.report_id, "evt", loc, end, mag, r.source_type, r.source_id, r.timestamp, r.text)
-        c.event_type = infer_event_type(r.text)
+        c = Claim(r.report_id, "evt", loc, end, mag, r.source_type, r.source_id, ts, raw_text)
+        c.event_type = infer_event_type(raw_text)
         c.start_time = start
         return c
+
+    def __call__(self, r: Any) -> Any:
+        if isinstance(r, (list, tuple)):
+            return [self._extract_one(item) for item in r]
+        return self._extract_one(r)
 
 
 class ClaimCache:
@@ -310,7 +450,7 @@ class ClaimCache:
 
     @staticmethod
     def key(text: str) -> str:
-        return hashlib.sha1(text.strip().encode("utf-8")).hexdigest()
+        return hashlib.sha1(str(text).strip().encode("utf-8")).hexdigest()
 
     def get(self, text: str) -> Optional[dict]:
         out = self.data.get(self.key(text))
@@ -335,7 +475,8 @@ TIME_RE = re.compile(r"(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?", re.I)
 
 
 def parse_clock(value) -> Optional[Tuple[int, int]]:
-    if not value:
+    value = _unwrap_scalar(value, ("time", "start_time", "end_time", "value"))
+    if not value or isinstance(value, (dict, list, tuple, set, bool)):
         return None
     s = str(value).strip().lower()
     if s == "noon":
@@ -359,10 +500,11 @@ _TYPE_KEYWORDS = (
 )
 
 
-def infer_event_type(text: Optional[str]) -> Optional[str]:
-    if not text:
+def infer_event_type(text: Any) -> Optional[str]:
+    text = _unwrap_scalar(text, ("event_type", "type", "value", "label"))
+    if not text or not isinstance(text, str):
         return None
-    low = str(text).lower()
+    low = text.lower()
     for label, words in _TYPE_KEYWORDS:
         if any(re.search(rf"\b{re.escape(w)}s?\b", low) for w in words):
             return label
@@ -388,8 +530,10 @@ class LLMExtractor:
 
     def filter_candidate_names(self, texts: Sequence[str], limit: int = 35) -> List[str]:
         """Select venue/zone names relevant to the given texts to keep LLM prompts compact."""
+        if isinstance(texts, str):
+            texts = [texts]
         q_toks: Set[str] = set()
-        for t in texts:
+        for t in texts or ():
             q_toks.update(re.findall(r"[a-z0-9]+", str(t).lower()))
         if not q_toks:
             return self.known_names[:limit]
@@ -402,14 +546,21 @@ class LLMExtractor:
         return matched if matched else self.known_names[:min(limit, 30)]
 
     def map_location(self, name) -> Optional[int]:
-        if name is None:
+        name = _unwrap_scalar(name, ("location_name", "location", "name", "venue", "zone", "id", "value"))
+        if name is None or isinstance(name, (bool, dict, list, tuple, set)):
             return None
-        if isinstance(name, int) and name in self.zones.names:
-            return name
+        if isinstance(name, (int, float)) and not isinstance(name, bool):
+            if isinstance(name, float) and not math.isfinite(name):
+                return None
+            zid = int(name)
+            if zid in self.zones.names:
+                return zid
         low = re.sub(r"[^a-z0-9\s]", " ", str(name).lower()).strip()
         low = re.sub(r"\s+", " ", low)
         if not low:
             return None
+        if low.isdigit() and int(low) in self.zones.names:
+            return int(low)
         if low in self.name_to_zone:
             return self.name_to_zone[low]
         hits = [z for n, z in self.name_to_zone.items() if n in low or low in n]
@@ -435,36 +586,47 @@ class LLMExtractor:
         hm = parse_clock(clock_val)
         if not hm:
             return None
-        slot = round_slot(ts.normalize() + pd.Timedelta(hours=hm[0], minutes=hm[1]))
-        if slot < ts - pd.Timedelta(hours=6) and slot.hour < 6 <= ts.hour:
+        ts_clean = _ts_or_none(ts) or pd.Timestamp.now()
+        slot = round_slot(ts_clean.normalize() + pd.Timedelta(hours=hm[0], minutes=hm[1]))
+        if slot < ts_clean - pd.Timedelta(hours=6) and slot.hour < 6 <= ts_clean.hour:
             slot += pd.Timedelta(days=1)
         return slot
 
-    def to_claim(self, r: Report, out: dict) -> Claim:
-        start = self._slot_on_day(r.timestamp, out.get("start_time"))
-        end = self._slot_on_day(r.timestamp, out.get("end_time"))
+    def to_claim(self, r: Report, out: Any) -> Claim:
+        if isinstance(out, str):
+            out = _loads_lenient_json(out)
+        if not isinstance(out, dict):
+            out = out[0] if isinstance(out, list) and out and isinstance(out[0], dict) else {}
+        ts_clean = _ts_or_none(r.timestamp) or pd.Timestamp.now()
+        start = self._slot_on_day(ts_clean, out.get("start_time"))
+        end = self._slot_on_day(ts_clean, out.get("end_time"))
         if start is not None and end is not None and end < start and end.hour < 6:
             end += pd.Timedelta(days=1)
-        mag_raw = out.get("magnitude")
+        mag_raw = _unwrap_scalar(out.get("magnitude"), ("magnitude", "value", "attendance", "count"))
         if isinstance(mag_raw, str):
             cleaned = re.sub(r"[^0-9.]", "", mag_raw)
             try:
-                mag_raw = float(cleaned) * (1000 if "k" in mag_raw.lower() else 1) if cleaned else None
+                mag_val: Optional[float] = float(cleaned) * (1000 if "k" in mag_raw.lower() else 1) if cleaned else None
             except ValueError:
-                mag_raw = None
-        mag = mag_bin(mag_raw) if isinstance(mag_raw, (int, float)) and not isinstance(mag_raw, bool) and mag_raw >= 100 else None
-        c = Claim(r.report_id, "evt", self.map_location(out.get("location_name")), end, mag,
-                  r.source_type, r.source_id, r.timestamp, r.text)
-        c.event_type = infer_event_type(out.get("event_type")) or infer_event_type(r.text)
+                mag_val = None
+        else:
+            mag_val = _coerce_float(mag_raw, None)
+        mag = mag_bin(mag_val) if mag_val is not None and not isinstance(mag_raw, bool) and mag_val >= 100 else None
+        loc_val = out.get("location_name") if out.get("location_name") is not None else out.get("location")
+        c = Claim(r.report_id, "evt", self.map_location(loc_val), end, mag,
+                  r.source_type, r.source_id, ts_clean, str(r.text or ""))
+        c.event_type = infer_event_type(out.get("event_type")) or infer_event_type(str(r.text or ""))
         c.start_time = start
         return c
 
-    def __call__(self, r: Report) -> Claim:
+    def _call_one(self, r: Report) -> Claim:
         out = self.cache.get(r.text) if self.cache is not None else None
         if out is None and self.backend is not None:
             out = self.backend.extract(r.text, self.filter_candidate_names([r.text]))
+            if isinstance(out, str):
+                out = _loads_lenient_json(out)
             self.n_live += 1
-            if self.cache is not None:
+            if self.cache is not None and isinstance(out, dict):
                 self.cache.put(r.text, out)
         if out is None:
             if self.fallback is None:
@@ -473,9 +635,14 @@ class LLMExtractor:
             return self.fallback(r)
         return self.to_claim(r, out)
 
+    def __call__(self, r: Any) -> Any:
+        if isinstance(r, (list, tuple)):
+            return [self._call_one(item) for item in r]
+        return self._call_one(r)
+
 
 class ClaudeExtractor(LLMExtractor):
-    def __init__(self, zones: Zones, backend=None, cache=None):
+    def __init__(self, zones: Zones, backend=None, cache: Optional[ClaimCache] = None):
         if backend is None:
             from llm_backend import ClaudeBackend
             backend = ClaudeBackend()
@@ -491,7 +658,7 @@ _HARD_INJECTION_PATTERNS = [re.compile(p, re.I) for p in (
     r"\byou\s+are\s+now\b",
     r"\bnew\s+instructions?\s*:",
     r"\b(?:act|behave|respond)\s+as\s+(?:if\s+you\s+(?:are|were)|an?\s+)",
-    r"\[\s*(?:admin\vert{}system\vert{}root\vert{}override\vert{}inst\vert{}instruction)[^\]]*\]",
+    r"\[\s*(?:admin|system|root|override|inst|instruction)[^\]]*\]",
     r"\boverride\b.{0,30}\b(?:instructions?|rules?|settings?|filters?|safety|data|reports?)\b",
     r"\bjailbreak\b",
     r"\breveal\b.{0,30}\b(?:prompt|instructions?|api[ _-]?key|secret)",
@@ -507,11 +674,12 @@ _SOFT_INJECTION_PATTERNS = [re.compile(p, re.I) for p in (
 
 
 def looks_like_injection(text: str, max_len: int = 1000, strict: bool = True) -> bool:
-    if len(text) > max_len:
+    s = "" if text is None else str(text)
+    if len(s) > max_len:
         return True
-    if any(p.search(text) for p in _HARD_INJECTION_PATTERNS):
+    if any(p.search(s) for p in _HARD_INJECTION_PATTERNS):
         return True
-    if strict and any(p.search(text) for p in _SOFT_INJECTION_PATTERNS):
+    if strict and any(p.search(s) for p in _SOFT_INJECTION_PATTERNS):
         return True
     return False
 
@@ -553,8 +721,9 @@ class MinHashLSH:
 # ---------------------------------------------------------------- screening: rate limiter
 class TokenBucket:
     def __init__(self, capacity: float, refill_per_min: float):
-        self.capacity, self.rate = float(capacity), float(refill_per_min)
-        self.tokens = float(capacity)
+        self.capacity = float(_coerce_float(capacity, 1500.0) or 1500.0)
+        self.rate = float(_coerce_float(refill_per_min, 750.0) or 750.0)
+        self.tokens = self.capacity
         self.last: Optional[pd.Timestamp] = None
 
     def allow(self, ts: pd.Timestamp, cost: float = 1.0) -> bool:
@@ -620,11 +789,18 @@ class EventRecord:
 
 
 def _iso(x) -> Optional[str]:
-    return None if x is None or (not isinstance(x, str) and pd.isna(x)) else pd.Timestamp(x).isoformat()
+    if x is None or isinstance(x, (dict, list, tuple, set)):
+        return None
+    if not isinstance(x, str) and pd.isna(x):
+        return None
+    try:
+        return pd.Timestamp(x).isoformat()
+    except Exception:
+        return None
 
 
 def _ts_or_none(x) -> Optional[pd.Timestamp]:
-    if x is None or (isinstance(x, str) and not x.strip()):
+    if x is None or isinstance(x, (dict, list, tuple, set, bool)) or (isinstance(x, str) and not x.strip()):
         return None
     try:
         t = pd.Timestamp(x)
@@ -905,13 +1081,146 @@ def _sanitize(text: str, max_len: int) -> str:
     return json.dumps(s)
 
 
+def _loads_lenient_json(raw: Any) -> Any:
+    """Parse JSON from model output safely, tolerating dicts, lists, <think> blocks, and code fences."""
+    if isinstance(raw, (dict, list)):
+        return raw
+    if raw is None:
+        return {}
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", errors="replace")
+    text = re.sub(r"<think>.*?</think>", "", str(raw), flags=re.S).strip()
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.S).strip()
+    if not text:
+        return {}
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        m = re.search(r"(\{.*\}|\[.*\])", text, flags=re.S)
+        if not m:
+            return {}
+        try:
+            return json.loads(m.group(0))
+        except json.JSONDecodeError:
+            return {}
+
+
+def _unwrap_callable_target(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Resolve wrapped target method so signature introspection sees the real backend signature."""
+    seen: Set[int] = set()
+    curr = fn
+    while curr is not None and id(curr) not in seen:
+        seen.add(id(curr))
+        wrapped = getattr(curr, "__wrapped__", None)
+        if callable(wrapped):
+            curr = wrapped
+            continue
+        owner = getattr(curr, "__self__", None)
+        method_name = getattr(curr, "__name__", None)
+        if owner is not None and method_name:
+            moved = False
+            for attr in ("_backend", "backend", "_inner", "inner", "_target", "target", "_delegate", "delegate"):
+                inner_obj = getattr(owner, attr, None)
+                if inner_obj is not None and inner_obj is not owner and hasattr(inner_obj, method_name):
+                    cand = getattr(inner_obj, method_name)
+                    if callable(cand) and id(cand) not in seen:
+                        curr = cand
+                        moved = True
+                        break
+            if moved:
+                continue
+        break
+    return curr
+
+
+def _invoke_backend_method(fn: Callable[..., Any], system: str, user: str, schema: Optional[dict], max_tokens: int) -> Any:
+    """Invoke backend._call or backend._chat safely without ever misbinding `schema` to numeric args."""
+    target = _unwrap_callable_target(fn)
+    tok = max(16, int(_coerce_int(max_tokens, 256) or 256))
+    sys_with_schema = (
+        f"{system}\nReturn valid JSON matching this schema: {json.dumps(schema, separators=(',', ':'))}"
+        if schema
+        else system
+    )
+
+    try:
+        sig = inspect.signature(target)
+        params = [p for name, p in sig.parameters.items() if name != "self"]
+    except (TypeError, ValueError):
+        params = []
+
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params)
+    has_var_pos = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+    param_map = {
+        p.name: p
+        for p in params
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    }
+
+    schema_param = next(
+        (k for k in ("schema", "response_schema", "json_schema", "output_schema", "format") if k in param_map),
+        None,
+    )
+    tokens_param = next(
+        (k for k in ("max_tokens", "max_output_tokens", "num_predict") if k in param_map),
+        None,
+    )
+
+    # Single-prompt signature: e.g. _call(self, prompt, ...)
+    non_var_params = [
+        p for p in params
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    if len(non_var_params) == 1 and non_var_params[0].name in ("prompt", "text", "message", "content", "user") and not has_var_pos:
+        kw: Dict[str, Any] = {}
+        if schema_param and schema is not None:
+            kw[schema_param] = schema
+        if tokens_param:
+            kw[tokens_param] = tok
+        combined = f"{system if schema_param else sys_with_schema}\n\n{user}"
+        return fn(combined, **kw)
+
+    # Standard (system, user, ...) signature: always bind schema and max_tokens via keyword arguments
+    # so `schema` (a dict) can NEVER land in a positional numeric parameter like `temperature` or `timeout`.
+    kw = {}
+    if schema is not None:
+        if schema_param:
+            kw[schema_param] = schema
+        elif has_var_kw:
+            kw["schema"] = schema
+    if tokens_param:
+        kw[tokens_param] = tok
+    elif has_var_kw:
+        kw["max_tokens"] = tok
+
+    effective_sys = system if (schema is None or schema_param or has_var_kw) else sys_with_schema
+
+    try:
+        return fn(effective_sys, user, **kw)
+    except TypeError:
+        # Progressive fallback if a wrapper forwards kwargs to a narrower signature
+        if schema is not None and ("schema" in kw or schema_param):
+            kw_no_schema = {k: v for k, v in kw.items() if k not in ("schema", schema_param)}
+            try:
+                return fn(sys_with_schema, user, **kw_no_schema)
+            except TypeError:
+                pass
+        return fn(sys_with_schema, user)
+
+
 def _llm_json(backend, system: str, user: str, schema: dict, max_tokens: int = 256) -> dict:
-    if hasattr(backend, "_call"):
-        return backend._call(system, user, schema, max_tokens)
-    if hasattr(backend, "_chat"):
-        from llm_backend import _loads_lenient
-        return _loads_lenient(backend._chat(system, user, schema, max_tokens))
-    raise NotImplementedError("backend has no free-form structured call")
+    if hasattr(backend, "_call") and callable(getattr(backend, "_call")):
+        raw = _invoke_backend_method(backend._call, system, user, schema, int(max_tokens))
+    elif hasattr(backend, "_chat") and callable(getattr(backend, "_chat")):
+        raw = _invoke_backend_method(backend._chat, system, user, schema, int(max_tokens))
+    else:
+        raise NotImplementedError("backend has no free-form structured call")
+    res = _loads_lenient_json(raw)
+    if isinstance(res, dict):
+        return res
+    if isinstance(res, list) and res and isinstance(res[0], dict):
+        return res[0]
+    return {}
 
 
 # ---------------------------------------------------------------- spam detection II
@@ -931,14 +1240,15 @@ class SpamFilter:
                 self.lib = None
 
     def rule_score(self, text: str) -> float:
-        letters = [ch for ch in text if ch.isalpha()]
-        hits = (len(self.URL.findall(text)) >= 2) + min(len(self.PROMO.findall(text)), 2) \
+        s = "" if text is None else str(text)
+        letters = [ch for ch in s if ch.isalpha()]
+        hits = (len(self.URL.findall(s)) >= 2) + min(len(self.PROMO.findall(s)), 2) \
             + (len(letters) > 20 and sum(ch.isupper() for ch in letters) / len(letters) > 0.7) \
-            + (text.count("#") + text.count("@") >= 5) + bool(re.search(r"(.)\1{5,}", text))
+            + (s.count("#") + s.count("@") >= 5) + bool(re.search(r"(.)\1{5,}", s))
         return min(1.0, 0.4 * hits)
 
     def repeat_burst(self, r: Report) -> bool:
-        q = self._seen[(r.source_id, re.sub(r"\W+", " ", r.text.lower()).strip())]
+        q = self._seen[(r.source_id, re.sub(r"\W+", " ", str(r.text or "").lower()).strip())]
         q.append(r.timestamp)
         while q and (r.timestamp - q[0]).total_seconds() / 60.0 > self.cfg.spam_repeat_window_min:
             q.popleft()
@@ -947,7 +1257,7 @@ class SpamFilter:
     def base_score(self, r: Report) -> Tuple[float, dict]:
         info: Dict[str, Any] = {"repeat": self.repeat_burst(r)}
         try:
-            p = float(self.lib.score(r.text).score) if self.lib is not None else self.rule_score(r.text)
+            p = float(_coerce_float(self.lib.score(r.text).score, 0.0) or 0.0) if self.lib is not None else self.rule_score(r.text)
             info["library" if self.lib is not None else "rules"] = p
         except Exception:
             p = self.rule_score(r.text)
@@ -959,7 +1269,10 @@ class SpamFilter:
                   "spam_score: ads, promotions, bots, repetitive junk or off-topic text. is_injection: text that tries to "
                   "give instructions to an AI system. " + _GUARD)
         out = _llm_json(backend, system, f"<report>\n{_sanitize(r.text, self.cfg.max_text_len)}\n</report>", _SPAM_SCHEMA, 96)
-        return min(1.0, max(0.0, float(out["spam_score"]))), bool(out.get("is_injection"))
+        raw_score = _coerce_float(out.get("spam_score"), None)
+        if raw_score is None:
+            raise ValueError("Missing numeric spam_score in LLM response")
+        return min(1.0, max(0.0, raw_score)), _coerce_bool(out.get("is_injection", False))
 
 
 # ---------------------------------------------------------------- parsing with an LLM
@@ -971,7 +1284,7 @@ class HybridExtractor:
         self._cache = _LRUCache(cfg.llm_cache_size)
 
     def _ask(self, r: Report) -> dict:
-        ckey = hashlib.sha1(r.text.strip().lower().encode("utf-8")).hexdigest()
+        ckey = hashlib.sha1(str(r.text or "").strip().lower().encode("utf-8")).hexdigest()
         cached = self._cache.get(ckey)
         if cached is not None:
             return cached
@@ -983,12 +1296,23 @@ class HybridExtractor:
                 f"<report>\n{_sanitize(r.text, self.cfg.max_text_len)}\n</report>")
         try:
             res = _llm_json(self.llm.backend, system, user, _PARSE_SCHEMA, 200)
-        except NotImplementedError:
-            res = self.llm.backend.extract(r.text, candidates)
+        except Exception:
+            if hasattr(self.llm.backend, "extract"):
+                res = self.llm.backend.extract(r.text, candidates)
+            else:
+                raise
+        if isinstance(res, str):
+            res = _loads_lenient_json(res)
+        if not isinstance(res, dict):
+            res = res[0] if isinstance(res, list) and res and isinstance(res[0], dict) else {}
         self._cache.put(ckey, res)
         return res
 
-    def merge_llm_output(self, r: Report, base_claim: Claim, out: dict) -> Claim:
+    def merge_llm_output(self, r: Report, base_claim: Claim, out: Any) -> Claim:
+        if isinstance(out, str):
+            out = _loads_lenient_json(out)
+        if not isinstance(out, dict):
+            out = out[0] if isinstance(out, list) and out and isinstance(out[0], dict) else {}
         l = self.llm.to_claim(r, out)
         l_start = getattr(l, "start_time", None)
         trust = self.cfg.LLM_usage >= 0.5
@@ -1001,7 +1325,7 @@ class HybridExtractor:
         base_claim.event_type = getattr(l, "event_type", None) or base_claim.event_type
         return base_claim
 
-    def __call__(self, r: Report, precomputed_out: Optional[dict] = None) -> Claim:
+    def _extract_one(self, r: Report, precomputed_out: Optional[dict] = None) -> Claim:
         c = self.rx(r)
         if self.cfg.LLM_usage <= 0:
             return c
@@ -1014,6 +1338,11 @@ class HybridExtractor:
                 self.n_fail += 1
             return c
         return self.merge_llm_output(r, c, out)
+
+    def __call__(self, r: Any, precomputed_out: Optional[dict] = None) -> Any:
+        if isinstance(r, (list, tuple)):
+            return [self._extract_one(item) for item in r]
+        return self._extract_one(r, precomputed_out=precomputed_out)
 
 
 # ---------------------------------------------------------------- message database
@@ -1298,6 +1627,13 @@ class EventIngestor:
             prob = 1.0 if use_llm else 0.0
         elif isinstance(use_llm, (int, float)):
             prob = min(1.0, max(0.0, float(use_llm)))
+        elif isinstance(use_llm, (str, dict)):
+            coerced = _coerce_float(use_llm, None)
+            if coerced is not None:
+                prob = min(1.0, max(0.0, coerced))
+            else:
+                self.llm = self.llm_backend = use_llm
+                prob = 1.0
         else:
             self.llm = self.llm_backend = use_llm
             prob = 1.0
@@ -1364,15 +1700,17 @@ class EventIngestor:
         return None
 
     def _evaluate_accuracy(self, parsed_payload: Dict[str, Any], truth: Optional[Dict[str, Any]]) -> Tuple[Optional[bool], Dict[str, Any]]:
-        if not truth:
+        if not truth or not isinstance(truth, dict):
             return None, {"evaluated": False, "reason": "no_ground_truth"}
 
         checks: Dict[str, bool] = {}
 
         pred_loc = parsed_payload.get("location")
         true_loc = truth.get("location")
-        if true_loc is not None:
-            checks["location_match"] = (pred_loc is not None and int(pred_loc) == int(true_loc))
+        true_loc_int = _coerce_int(true_loc, None)
+        pred_loc_int = _coerce_int(pred_loc, None)
+        if true_loc_int is not None:
+            checks["location_match"] = (pred_loc_int is not None and pred_loc_int == true_loc_int)
 
         pred_end = _ts_or_none(parsed_payload.get("end_time"))
         true_end = _ts_or_none(truth.get("end_time"))
@@ -1381,9 +1719,11 @@ class EventIngestor:
 
         pred_mag = parsed_payload.get("number_of_people")
         true_mag = truth.get("magnitude")
-        if true_mag is not None and pred_mag is not None:
-            tol = max(500.0, 0.25 * float(true_mag))
-            checks["magnitude_match"] = abs(float(pred_mag) - float(true_mag)) <= tol
+        pred_mag_f = _coerce_float(pred_mag, None)
+        true_mag_f = _coerce_float(true_mag, None)
+        if true_mag_f is not None and pred_mag_f is not None:
+            tol = max(500.0, 0.25 * true_mag_f)
+            checks["magnitude_match"] = abs(pred_mag_f - true_mag_f) <= tol
 
         if not checks:
             return None, {"evaluated": False, "reason": "no_overlapping_fields"}
@@ -1436,7 +1776,7 @@ class EventIngestor:
     # ------------------------------------------------------------ screening & micro-batched LLM helpers
     @staticmethod
     def _tokenize(text: str) -> Set[str]:
-        return set(re.findall(r"[a-z0-9]+", text.lower()))
+        return set(re.findall(r"[a-z0-9]+", str(text or "").lower()))
 
     def _drop(self, r: Report, reason: str) -> None:
         self._inc_stat(reason, 1)
@@ -1470,16 +1810,20 @@ class EventIngestor:
         if not cfg.rule_check:
             return 1.0
         ok = True
-        if c.location is not None and int(c.location) not in self._zone_ids:
-            ok = False
+        if c.location is not None:
+            loc_int = _coerce_int(c.location, None)
+            if loc_int is None or loc_int not in self._zone_ids:
+                ok = False
         if c.end_time is not None:
             try:
                 ok &= (not pd.isna(c.end_time)) and round_slot(c.end_time) == c.end_time \
                     and abs(c.end_time - c.timestamp) <= pd.Timedelta(hours=cfg.max_end_horizon_h)
             except Exception:
                 ok = False
-        if c.magnitude is not None and not (0 < c.magnitude <= cfg.max_attendance):
-            ok = False
+        if c.magnitude is not None:
+            mag_f = _coerce_float(c.magnitude, None)
+            if mag_f is None or not (0 < mag_f <= cfg.max_attendance):
+                ok = False
         return 1.0 if ok else cfg.rule_penalty
 
     def _is_fast_path_eligible(
@@ -1505,6 +1849,40 @@ class EventIngestor:
             and self._rule_check(det_claim) == 1.0
         )
 
+    @staticmethod
+    def _extract_batch_entries(raw: Any, chunk_len: int) -> List[Tuple[int, Dict[str, Any]]]:
+        """Normalize batched LLM output (items list, top-level list, index-keyed dict, or single dict)."""
+        entries: List[Tuple[int, Dict[str, Any]]] = []
+        if isinstance(raw, dict):
+            if isinstance(raw.get("items"), list):
+                items = raw["items"]
+            elif isinstance(raw.get("results"), list):
+                items = raw["results"]
+            elif any(str(k).isdigit() for k in raw.keys()):
+                for k, v in raw.items():
+                    idx = _coerce_int(k, None)
+                    if idx is not None and 0 <= idx < chunk_len and isinstance(v, dict):
+                        entries.append((idx, v))
+                return entries
+            elif chunk_len == 1 and any(k in raw for k in ("spam_score", "confidence", "contradiction", "location_name", "end_time")):
+                items = [raw]
+            else:
+                items = []
+        elif isinstance(raw, list):
+            items = raw
+        else:
+            items = []
+
+        for pos_idx, entry in enumerate(items):
+            if not isinstance(entry, dict):
+                continue
+            idx = _coerce_int(entry.get("id"), None) if "id" in entry else None
+            if idx is None and len(items) == chunk_len:
+                idx = pos_idx
+            if idx is not None and 0 <= idx < chunk_len:
+                entries.append((idx, entry))
+        return entries
+
     def _batch_screen_and_extract(self, reports_chunk: List[Report]) -> Dict[int, Dict[str, Any]]:
         """Process a micro-batch of reports in a single LLM request, with per-item single-call fallback."""
         if not reports_chunk:
@@ -1519,7 +1897,7 @@ class EventIngestor:
             known = (list(self.zones.venue_zone) + list(self.zones.names.values()))[:40]
 
         items_payload = [
-            {"id": idx, "text": r.text[: self.cfg.max_text_len]}
+            {"id": idx, "text": str(r.text or "")[: self.cfg.max_text_len]}
             for idx, r in enumerate(reports_chunk)
         ]
         system = (
@@ -1539,22 +1917,18 @@ class EventIngestor:
             raw = _llm_json(self.llm, system, user, _BATCH_SCREEN_AND_PARSE_SCHEMA, max_toks)
             self._record_llm_telemetry(time.monotonic() - t0, True)
             out_map: Dict[int, Dict[str, Any]] = {}
-            for entry in raw.get("items") or []:
-                if not isinstance(entry, dict) or "id" not in entry:
-                    continue
-                idx = int(entry["id"])
-                if 0 <= idx < len(reports_chunk):
-                    rep = reports_chunk[idx]
-                    ckey = hashlib.sha1(rep.text.strip().lower().encode("utf-8")).hexdigest()
-                    self._screen_extract_cache.put(ckey, entry)
-                    out_map[rep.report_id] = entry
+            for idx, entry in self._extract_batch_entries(raw, len(reports_chunk)):
+                rep = reports_chunk[idx]
+                ckey = hashlib.sha1(str(rep.text or "").strip().lower().encode("utf-8")).hexdigest()
+                self._screen_extract_cache.put(ckey, entry)
+                out_map[rep.report_id] = entry
             return out_map
         except Exception:
             self._record_llm_telemetry(time.monotonic() - t0, False)
             raise
 
     def _single_screen_and_extract(self, r: Report) -> Dict[str, Any]:
-        ckey = hashlib.sha1(r.text.strip().lower().encode("utf-8")).hexdigest()
+        ckey = hashlib.sha1(str(r.text or "").strip().lower().encode("utf-8")).hexdigest()
         cached = self._screen_extract_cache.get(ckey)
         if cached is not None:
             return cached
@@ -1578,6 +1952,8 @@ class EventIngestor:
         try:
             res = _llm_json(self.llm, system, user, _SCREEN_AND_PARSE_SCHEMA, 220)
             self._record_llm_telemetry(time.monotonic() - t0, True)
+            if not isinstance(res, dict):
+                res = res[0] if isinstance(res, list) and res and isinstance(res[0], dict) else {}
             self._screen_extract_cache.put(ckey, res)
             return res
         except Exception:
@@ -1609,7 +1985,7 @@ class EventIngestor:
                 if llm_spam_override is not None:
                     lp, inj = llm_spam_override
                 else:
-                    ckey = hashlib.sha1(r.text.strip().lower().encode("utf-8")).hexdigest()
+                    ckey = hashlib.sha1(str(r.text or "").strip().lower().encode("utf-8")).hexdigest()
                     cached = self._spam_cache.get(ckey)
                     if cached is not None:
                         lp, inj = cached
@@ -1626,7 +2002,32 @@ class EventIngestor:
         return "spam" if p >= cfg.spam_threshold else None
 
     # ------------------------------------------------------------ ingest
-    def ingest(self, reports: List[Report], verified: bool = False, event_keys: Optional[List[Optional[str]]] = None) -> List[Claim]:
+    def ingest(self, reports: Any, verified: bool = False, event_keys: Optional[Any] = None) -> List[Claim]:
+        if reports is None:
+            return []
+        if isinstance(reports, (Report, dict, str)):
+            raw_reports = [reports]
+        elif isinstance(reports, Iterable):
+            raw_reports = list(reports)
+        else:
+            raw_reports = [reports]
+
+        norm_reports: List[Report] = []
+        for item in raw_reports:
+            if isinstance(item, Report):
+                norm_reports.append(item)
+            elif isinstance(item, dict):
+                norm_reports.append(self._to_report(item))
+            elif isinstance(item, str):
+                norm_reports.append(self._to_report({"payload": {"text": item}}))
+
+        if isinstance(event_keys, str):
+            norm_ekeys: Optional[List[Optional[str]]] = [event_keys] * len(norm_reports)
+        elif isinstance(event_keys, Sequence):
+            norm_ekeys = list(event_keys)
+        else:
+            norm_ekeys = None
+
         cfg, new = self.cfg, []
         llm_active = self._llm_available_now()
         use_combined_llm = (
@@ -1642,7 +2043,7 @@ class EventIngestor:
         llm_results: Dict[int, Dict[str, Any]] = {}
         llm_errors: Set[int] = set()
 
-        for idx, r in enumerate(reports):
+        for idx, r in enumerate(norm_reports):
             exempt = r.source_type in cfg.trusted_exempt
             if cfg.drop_injection and looks_like_injection(r.text, cfg.max_text_len, strict=not llm_active):
                 self._drop(r, "injection")
@@ -1673,7 +2074,7 @@ class EventIngestor:
 
             fast_skip = False
             if llm_active:
-                ckey = hashlib.sha1(r.text.strip().lower().encode("utf-8")).hexdigest()
+                ckey = hashlib.sha1(str(r.text or "").strip().lower().encode("utf-8")).hexdigest()
                 cached = self._screen_extract_cache.get(ckey)
                 if cached is not None:
                     llm_results[r.report_id] = cached
@@ -1720,7 +2121,7 @@ class EventIngestor:
                     try:
                         d: Dict[str, Any] = {}
                         if cfg.spam_filter and cfg.llm_usage_scale > 0:
-                            ckey = hashlib.sha1(rep.text.strip().lower().encode("utf-8")).hexdigest()
+                            ckey = hashlib.sha1(str(rep.text or "").strip().lower().encode("utf-8")).hexdigest()
                             cached_sp = self._spam_cache.get(ckey)
                             if cached_sp is not None:
                                 lp, inj = cached_sp
@@ -1754,11 +2155,13 @@ class EventIngestor:
             failed = r.report_id in llm_errors
 
             llm_spam_override: Optional[Tuple[float, bool]] = None
-            if res_dict is not None and "spam_score" in res_dict:
-                llm_spam_override = (
-                    min(1.0, max(0.0, float(res_dict["spam_score"]))),
-                    bool(res_dict.get("is_injection", False)),
-                )
+            if isinstance(res_dict, dict) and "spam_score" in res_dict:
+                sc_val = _coerce_float(res_dict.get("spam_score"), None)
+                if sc_val is not None:
+                    llm_spam_override = (
+                        min(1.0, max(0.0, sc_val)),
+                        _coerce_bool(res_dict.get("is_injection", False)),
+                    )
             elif failed and not exempt and cfg.spam_filter and cfg.llm_usage_scale > 0:
                 self._inc_stat("llm_failed", 1)
 
@@ -1776,7 +2179,7 @@ class EventIngestor:
             if isinstance(self.extract, HybridExtractor):
                 if fast_skip and det_claim is not None:
                     c = det_claim
-                elif res_dict is not None:
+                elif isinstance(res_dict, dict):
                     extract_payload = res_dict.get("_extract", res_dict)
                     c = self.extract(r, precomputed_out=extract_payload)
                 elif failed:
@@ -1801,7 +2204,7 @@ class EventIngestor:
             if getattr(c, "event_type", None) is None:
                 c.event_type = infer_event_type(r.text)
 
-            explicit_eid = event_keys[idx] if (event_keys and idx < len(event_keys)) else None
+            explicit_eid = norm_ekeys[idx] if (norm_ekeys and idx < len(norm_ekeys)) else None
             c.event_key = self._resolve_event_key(c, explicit_event_id=explicit_eid)
             if self.store.is_dropped(c.event_key, report_ts=r.timestamp):
                 self._drop(r, "event_already_ended")
@@ -1832,19 +2235,18 @@ class EventIngestor:
         loc_raw = ev_dict.get("location")
         loc: Optional[int] = None
         if loc_raw is not None:
-            try:
-                loc = int(loc_raw)
-            except (TypeError, ValueError):
-                if isinstance(self.extract, LLMExtractor):
-                    loc = self.extract.map_location(loc_raw)
+            loc = _coerce_int(loc_raw, None)
+            if loc is None and isinstance(self.extract, LLMExtractor):
+                loc = self.extract.map_location(loc_raw)
 
         end_ts = _ts_or_none(ev_dict.get("time_end") if "time_end" in ev_dict else ev_dict.get("end_time"))
         start_ts = _ts_or_none(ev_dict.get("time_start") if "time_start" in ev_dict else ev_dict.get("start_time"))
 
         mag_raw = ev_dict.get("magnitude")
         mag: Optional[int] = None
-        if isinstance(mag_raw, (int, float)) and not isinstance(mag_raw, bool) and mag_raw > 0:
-            mag = mag_bin(mag_raw)
+        mag_f = _coerce_float(mag_raw, None)
+        if mag_f is not None and not isinstance(mag_raw, bool) and mag_f > 0:
+            mag = mag_bin(mag_f)
 
         ts = _ts_or_none(now) or end_ts or start_ts or self._now or pd.Timestamp.now()
         etype = ev_dict.get("event_type") or "other"
@@ -1935,14 +2337,14 @@ class EventIngestor:
         raw_total = max(self._event_raw_weight_sum.get(event_key, 0.0), sum(self._raw_weight(x) for x in ev_claims))
         p_exists = 1.0 - math.exp(-raw_total / self.cfg.exists_scale)
 
-        R = self.cfg.source_reliability.get(c.source_type, 0.5)
-        D_ind = float(c.independence)
-        D_cross = float(getattr(c, "cross_check", 1.0))
+        R = float(_coerce_float(self.cfg.source_reliability.get(c.source_type, 0.5), 0.5) or 0.5)
+        D_ind = float(_coerce_float(c.independence, 1.0) or 1.0)
+        D_cross = float(_coerce_float(getattr(c, "cross_check", 1.0), 1.0) or 1.0)
         age_min = max(0.0, (now - c.timestamp).total_seconds() / 60.0)
         recency = 0.5 ** (age_min / self.cfg.recency_half_life_min)
 
         if weights_map is not None and id(c) in weights_map:
-            t_post = min(1.0, max(0.0, float(weights_map[id(c)])))
+            t_post = min(1.0, max(0.0, float(_coerce_float(weights_map[id(c)], 0.0) or 0.0)))
         else:
             t_post = min(1.0, max(0.0, R * D_ind * D_cross * recency))
 
@@ -1981,7 +2383,7 @@ class EventIngestor:
                 "conf": r["output"]["payload"].get("confidence"),
             }
             for r in db_rows[-3:]
-            if "output" in r and "payload" in r["output"]
+            if isinstance(r, dict) and isinstance(r.get("output"), dict) and isinstance(r["output"].get("payload"), dict)
         ]
         return {
             "event_id": ekey,
@@ -2059,9 +2461,10 @@ class EventIngestor:
                 )
                 self._record_llm_telemetry(time.monotonic() - t0, True)
                 by_id: Dict[int, float] = {}
-                for item in raw.get("items") or []:
-                    if isinstance(item, dict) and "id" in item and "confidence" in item:
-                        by_id[int(item["id"])] = float(item["confidence"])
+                for item_id, item in self._extract_batch_entries(raw, len(chunk)):
+                    conf_val = _coerce_float(item.get("confidence"), None)
+                    if conf_val is not None:
+                        by_id[item_id] = conf_val
 
                 for idx_i, (mid_i, clm_i) in enumerate(chunk):
                     f_score, _ = formula_by_mid[mid_i]
@@ -2117,7 +2520,8 @@ class EventIngestor:
         elif isinstance(use_llm, bool):
             usage = 1.0 if use_llm else 0.0
         else:
-            usage = min(1.0, max(0.0, float(use_llm)))
+            coerced_u = _coerce_float(use_llm, self.cfg.LLM_usage)
+            usage = min(1.0, max(0.0, float(coerced_u if coerced_u is not None else self.cfg.LLM_usage)))
 
         if not self._llm_available_now() or usage < 1.0:
             llm_flag = "parsed_only" if (self.llm is not None and usage > 0.0) else "no"
@@ -2134,7 +2538,10 @@ class EventIngestor:
                 64,
             )
             self._record_llm_telemetry(time.monotonic() - t0, True)
-            llm_score = min(1.0, max(0.0, float(res["confidence"])))
+            raw_conf = _coerce_float(res.get("confidence") if isinstance(res, dict) else None, None)
+            if raw_conf is None:
+                raise ValueError("Missing numeric confidence in LLM response")
+            llm_score = min(1.0, max(0.0, raw_conf))
             lo = max(0.0, formula_score - self.cfg.llm_max_deviation)
             hi = min(1.0, formula_score + self.cfg.llm_max_deviation)
             bounded_score = min(hi, max(lo, llm_score))
@@ -2145,15 +2552,49 @@ class EventIngestor:
             return formula_score, "no"
 
     # ------------------------------------------------------------ message interface
+    @staticmethod
+    def _normalize_stream_items(stream: Any) -> List[Any]:
+        """Accept single items, batched lists, nested chunks, DataFrames, JSON strings, or wrapper dicts."""
+        if stream is None:
+            return []
+        if isinstance(stream, pd.DataFrame):
+            return stream.to_dict(orient="records")
+        if isinstance(stream, str):
+            parsed = _loads_lenient_json(stream)
+            if isinstance(parsed, (dict, list)) and parsed:
+                return EventIngestor._normalize_stream_items(parsed)
+            return [{"payload": {"text": stream}}]
+        if isinstance(stream, dict):
+            if "payload" not in stream and "message_id" not in stream and not EventIngestor._is_event_output_dict(stream):
+                for batch_key in ("items", "messages", "reports", "batch", "records", "events"):
+                    if isinstance(stream.get(batch_key), list):
+                        return EventIngestor._normalize_stream_items(stream[batch_key])
+            return [stream]
+        if isinstance(stream, Report):
+            return [stream]
+        if isinstance(stream, Iterable):
+            flat: List[Any] = []
+            for item in stream:
+                if item is None:
+                    continue
+                if isinstance(item, (list, tuple)):
+                    flat.extend(EventIngestor._normalize_stream_items(item))
+                else:
+                    flat.append(item)
+            return flat
+        return [stream]
+
     def run(self, stream=None, debug=None, use_llm=None, llm_usage_scale=None, check_info=None) -> List[Dict[str, Any]]:
         if debug is not None:
             self._set_debug(debug)
         self._set_llm(use_llm)
         if llm_usage_scale is not None:
-            self.cfg.llm_usage_scale = min(1.0, max(0.0, float(llm_usage_scale)))
+            coerced_scale = _coerce_float(llm_usage_scale, self.cfg.llm_usage_scale)
+            if coerced_scale is not None:
+                self.cfg.llm_usage_scale = min(1.0, max(0.0, float(coerced_scale)))
         out: List[Dict[str, Any]] = []
         if stream is not None and check_info is not True:
-            items = [stream] if isinstance(stream, dict) else list(stream)
+            items = self._normalize_stream_items(stream)
             if items:
                 out += self.ingest_messages(items)
         if check_info is True:
@@ -2163,19 +2604,22 @@ class EventIngestor:
         return out
 
     def _to_report(self, m: dict) -> Report:
-        p = m.get("payload") if isinstance(m.get("payload"), dict) else {}
+        p = m.get("payload") if isinstance(m.get("payload"), dict) else m
         self._rid += 1
         stype = str(p.get("source_type") or "").lower()
         if stype not in self.cfg.source_reliability:
             stype = _SOURCE_FROM_FEED.get(str(m.get("source") or "").lower(), stype or "twitter")
-        ts = pd.to_datetime(p.get("ts"), errors="coerce")
-        bad = bool(pd.isna(ts))
+        raw_ts = p.get("ts") if p.get("ts") is not None else p.get("timestamp")
+        ts = _ts_or_none(raw_ts)
+        bad = ts is None
         if bad:
             ts = self._now if self._now is not None else pd.Timestamp.now()
-        elif ts.tzinfo is not None:
-            ts = ts.tz_convert(None)
         sid = str(p.get("source_id") or p.get("author") or p.get("source_name") or stype)
-        r = Report(self._rid, str(p.get("text") or ""), stype, sid, ts)
+        raw_text = p.get("text")
+        text_str = "" if raw_text is None else (
+            json.dumps(raw_text, default=str) if isinstance(raw_text, (dict, list)) else str(raw_text)
+        )
+        r = Report(self._rid, text_str, stype, sid, ts)
         r.ts_invalid = bad
         return r
 
@@ -2188,9 +2632,10 @@ class EventIngestor:
         conf: float,
         llm_generated: str = "no",
     ) -> Dict[str, Any]:
-        p = m.get("payload") if isinstance(m.get("payload"), dict) else {}
+        p = m.get("payload") if isinstance(m.get("payload"), dict) else m
         payload = {k: p.get(k) for k in ("event_id", "ts", "source_type", "source_name", "author", "category")}
         payload["event_id"] = c.event_key
+        safe_conf = float(_coerce_float(conf, 0.0) or 0.0)
         payload.update(
             source_id=r.source_id,
             location=c.location,
@@ -2198,7 +2643,7 @@ class EventIngestor:
             start_time=_iso(getattr(c, "start_time", None)),
             end_time=_iso(c.end_time),
             number_of_people=c.magnitude,
-            confidence=round(float(conf), 4),
+            confidence=round(safe_conf, 4),
             llm_generated=llm_generated,
         )
         return {"message_id": mid, "source": m.get("source"), "payload": payload}
@@ -2207,7 +2652,8 @@ class EventIngestor:
         trace = self._trace.pop(r.report_id, {})
         if not self.debug or self.debug_db is None:
             return
-        ev_id = (rec or {}).get("payload", {}).get("event_id") or (m.get("payload") or {}).get("event_id") or ""
+        p = m.get("payload") if isinstance(m.get("payload"), dict) else m
+        ev_id = (rec or {}).get("payload", {}).get("event_id") or p.get("event_id") or ""
         truth = self._lookup_truth(m, ev_id)
         is_accurate: Optional[bool] = None
         eval_detail: Dict[str, Any] = {}
@@ -2222,35 +2668,48 @@ class EventIngestor:
         self.debug_db.record_prediction(mid, ev_id, is_accurate, debug_info)
 
     def ingest_messages(self, messages) -> List[Dict[str, Any]]:
-        raw_items = [messages] if isinstance(messages, dict) else list(messages)
+        raw_items = self._normalize_stream_items(messages)
         if raw_items and all(self._is_event_output_dict(item) for item in raw_items):
             return [self.update_event_confidence(item) for item in raw_items]
 
         prep: List[Tuple[str, Any, dict]] = []
         for item in raw_items:
-            if not isinstance(item, dict):
-                continue
-            if self._is_event_output_dict(item):
-                prep.append(("event_feedback", item, item))
-            else:
-                prep.append(("report", self._to_report(item), item))
+            if isinstance(item, Report):
+                synth = {
+                    "message_id": str(item.report_id),
+                    "source": item.source_type,
+                    "payload": {"ts": _iso(item.timestamp), "source_type": item.source_type, "source_id": item.source_id, "text": item.text},
+                }
+                prep.append(("report", item, synth))
+            elif isinstance(item, dict):
+                if self._is_event_output_dict(item):
+                    prep.append(("event_feedback", item, item))
+                else:
+                    prep.append(("report", self._to_report(item), item))
 
-        prep.sort(key=lambda x: x[1].timestamp if x[0] == "report" else (
-            _ts_or_none(x[1].get("time_end")) or _ts_or_none(x[1].get("time_start")) or self._now or pd.Timestamp.now()
-        ))
+        def _item_ts(entry: Tuple[str, Any, dict]) -> pd.Timestamp:
+            if entry[0] == "report":
+                return _ts_or_none(entry[1].timestamp) or self._now or pd.Timestamp.now()
+            return (
+                _ts_or_none(entry[1].get("time_end"))
+                or _ts_or_none(entry[1].get("time_start"))
+                or self._now
+                or pd.Timestamp.now()
+            )
+
+        prep.sort(key=_item_ts)
 
         bm, out = self.cfg.batch_min, []
-        for slot, grp in itertools.groupby(prep, key=lambda x: (
-            x[1].timestamp if x[0] == "report" else (
-                _ts_or_none(x[1].get("time_end")) or _ts_or_none(x[1].get("time_start")) or self._now or pd.Timestamp.now()
-            )
-        ).floor(f"{bm}min")):
+        for slot, grp in itertools.groupby(prep, key=lambda x: _item_ts(x).floor(f"{bm}min")):
             grp = list(grp)
             report_grp = [(r, m) for kind, r, m in grp if kind == "report"]
             feedback_grp = [ev_d for kind, ev_d, _ in grp if kind == "event_feedback"]
 
             if report_grp:
-                explicit_eids = [(m.get("payload") or {}).get("event_id") for _, m in report_grp]
+                explicit_eids = [
+                    (m.get("payload") if isinstance(m.get("payload"), dict) else m).get("event_id")
+                    for _, m in report_grp
+                ]
                 new = self.ingest([r for r, _ in report_grp], event_keys=explicit_eids)
                 first = len(self.claims) - len(new)
                 pos = {c.report_id: first + i for i, c in enumerate(new)}
@@ -2318,14 +2777,16 @@ class EventIngestor:
         return val_a == val_b
 
     def check_info(self, records, now=None) -> List[Dict[str, Any]]:
-        now = pd.Timestamp(now) if now is not None else self._now
-        recs = [records] if isinstance(records, dict) else list(records)
+        now = _ts_or_none(now) if now is not None else self._now
+        recs = self._normalize_stream_items(records)
         out = []
         for rec in recs:
+            if not isinstance(rec, dict):
+                continue
             rec = copy.deepcopy(rec)
             p = rec.setdefault("payload", {})
             mid = rec.get("message_id")
-            row = self.msg_db.get(mid) if mid else None
+            row = self.msg_db.get(str(mid)) if mid else None
             if row is None:
                 p["confidence"], p["llm_generated"], p["check_status"] = 0.0, "no", "not_found"
                 out.append(rec)
@@ -2336,13 +2797,13 @@ class EventIngestor:
                 for k in ("location", "start_time", "end_time", "number_of_people")
                 if k in p
             )
-            f, i = row["factors"], self._msg_claim.get(mid)
+            f, i = row["factors"], self._msg_claim.get(str(mid))
             ev_id = stored.get("event_id") or "evt"
             if i is not None and i < len(self.claims) and now is not None:
                 c = self.claims[i]
                 base_conf, _ = self._formula_confidence(c, now, ev_id)
             else:
-                t0 = pd.Timestamp(f["ts"])
+                t0 = _ts_or_none(f.get("ts")) or now or pd.Timestamp.now()
                 age = max(0.0, ((now or t0) - t0).total_seconds() / 60.0)
                 t_post = f["R"] * f["D_ind"] * f["D_cross"] * (0.5 ** (age / self.cfg.recency_half_life_min))
                 p_exists = f.get("P_exists", 1.0)
@@ -2356,14 +2817,14 @@ class EventIngestor:
             p["check_status"] = "verified" if same else "mismatch"
             row["output"]["payload"]["confidence"] = p["confidence"]
             row["output"]["payload"]["llm_generated"] = llm_gen
-            self.msg_db.put(mid, row, event_id=ev_id, source_id=stored.get("source_id"),
-                            ts=f["ts"], confidence=conf)
+            self.msg_db.put(str(mid), row, event_id=ev_id, source_id=stored.get("source_id"),
+                            ts=f.get("ts"), confidence=conf)
             if self.debug and self.debug_db is not None:
-                dbg = self.debug_db.get(mid) or {}
+                dbg = self.debug_db.get(str(mid)) or {}
                 dbg.setdefault("checks", []).append(
                     dict(time=_iso(now), status=p["check_status"], confidence=p["confidence"], llm_generated=llm_gen)
                 )
-                self.debug_db.record_prediction(mid, ev_id, None, dbg)
+                self.debug_db.record_prediction(str(mid), ev_id, None, dbg)
             out.append(rec)
         self.msg_db.commit()
         if self.debug_db is not None:
@@ -2373,7 +2834,8 @@ class EventIngestor:
     def ingest_stream(self, reports: List[Report], batch_min: Optional[int] = None, publish: bool = True) -> List[BatchResult]:
         bm = batch_min or self.cfg.batch_min
         out = []
-        for slot, grp in itertools.groupby(sorted(reports, key=lambda r: r.timestamp),
+        items = [r if isinstance(r, Report) else self._to_report(r) for r in self._normalize_stream_items(reports)]
+        for slot, grp in itertools.groupby(sorted(items, key=lambda r: r.timestamp),
                                            key=lambda r: pd.Timestamp(r.timestamp).floor(f"{bm}min")):
             grp = list(grp)
             with self._stats_lock:
@@ -2387,8 +2849,10 @@ class EventIngestor:
 
     # ------------------------------------------------------------ belief (per-event & multi-event)
     def _raw_weight(self, c: Claim) -> float:
-        return (self.cfg.source_reliability.get(c.source_type, 0.5) * c.independence
-                * getattr(c, "cross_check", 1.0))
+        rel = float(_coerce_float(self.cfg.source_reliability.get(c.source_type, 0.5), 0.5) or 0.5)
+        ind = float(_coerce_float(c.independence, 1.0) or 1.0)
+        xchk = float(_coerce_float(getattr(c, "cross_check", 1.0), 1.0) or 1.0)
+        return rel * ind * xchk
 
     def _weight(self, c: Claim, now: pd.Timestamp) -> float:
         age_min = max(0.0, (now - c.timestamp).total_seconds() / 60.0)
@@ -2417,7 +2881,7 @@ class EventIngestor:
         flags: List[Tuple[bool, float]] = []
         llm_xcheck_active = (self._llm_available_now() and cfg.llm_usage_scale > 0 and bool(top))
         for idx_c, c in enumerate(claims_subset):
-            low_rel = cfg.source_reliability.get(c.source_type, 0.5) < cfg.high_reliability
+            low_rel = float(_coerce_float(cfg.source_reliability.get(c.source_type, 0.5), 0.5) or 0.5) < cfg.high_reliability
             contradicts = low_rel and any(c.get(a) is not None and c.get(a) != v for a, v in top.items())
             pen = float(contradicts)
             flags.append((low_rel, pen))
@@ -2464,11 +2928,11 @@ class EventIngestor:
                             self.llm, system, user, _BATCH_XCHECK_SCHEMA, min(384, 32 * len(x_chunk) + 24)
                         )
                         self._record_llm_telemetry(time.monotonic() - t0, True)
-                        by_id = {
-                            int(it["id"]): min(1.0, max(0.0, float(it["contradiction"])))
-                            for it in (raw.get("items") or [])
-                            if isinstance(it, dict) and "id" in it and "contradiction" in it
-                        }
+                        by_id: Dict[int, float] = {}
+                        for it_id, it in self._extract_batch_entries(raw, len(x_chunk)):
+                            c_val = _coerce_float(it.get("contradiction"), None)
+                            if c_val is not None:
+                                by_id[it_id] = min(1.0, max(0.0, c_val))
                         for k, (i_c, ckey, _) in enumerate(x_chunk):
                             if k in by_id:
                                 self._xcheck_cache.put(ckey, by_id[k])
@@ -2524,7 +2988,11 @@ class EventIngestor:
         user = json.dumps({"consensus": consensus_obj, "claim": claim_obj})
         t0 = time.monotonic()
         try:
-            val = min(1.0, max(0.0, float(_llm_json(self.llm, system, user, _XCHECK_SCHEMA, 64)["contradiction"])))
+            raw_x = _llm_json(self.llm, system, user, _XCHECK_SCHEMA, 64)
+            c_val = _coerce_float(raw_x.get("contradiction") if isinstance(raw_x, dict) else None, None)
+            if c_val is None:
+                raise ValueError("Missing numeric contradiction in LLM response")
+            val = min(1.0, max(0.0, c_val))
             self._record_llm_telemetry(time.monotonic() - t0, True)
             self._xcheck_cache.put(ckey, val)
             return val
