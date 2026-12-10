@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "FleetEval" / "FleetPy"))
+sys.path.insert(0, str(HERE.parent))
 from src.fleetctrl.forecast.xgboost_demand_model import XGBoostDemandModel, FEATURES, extra_trips  # noqa: E402
 
 BANDS = [0, 2000, 5000, 15000, 50000, np.inf]
