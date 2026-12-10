@@ -143,7 +143,7 @@ def fit_multiplier(rows):
     return table
 
 
-def main(out_dir=HERE / "saved_models"):
+def main(out_dir=HERE.parent / "data" / "models" / "xgboost"):    # currently: HERE / "saved_models"
     data = pd.read_csv(HERE / "training_data.csv", parse_dates=["pickup_hour"]).sort_values("pickup_hour")
     events = event_table(data)
     data["quiet"] = mark_quiet(data, events)
