@@ -1,0 +1,21 @@
+# Table T5: four database events on one full day. The controller runs need GEMINI_API_KEY (see README).
+study: T5_database_day
+evaluation: evaluation/database_day
+layers:
+  - base
+  - demand/monday_2018-11-12
+  - fleet/fleet200_uniform
+  - policy_configs/forecaster/xgboost_event_share50
+  - policy_configs/event_verification_controller/decision_aware
+  - events/database_day
+  - event_processing/llm_gemini
+  - seed/stream0
+vary:
+  repositioning:
+    - policy_configs/repositioning/surge_reservation_5        # no event information
+    - policy_configs/repositioning/event_informed_surge_5     # the full system
+  stream:
+    - stream/noise_only        # garbled text and duplicated posts, no wrong facts
+    - stream/adversarial       # the same noise plus misinformation
+name: "{stream}_{event_processing}_{repositioning}_seed{seed}"
+execution: execution/sequential

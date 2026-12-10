@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How experiments are configured and run</title>
-<meta name="claude:search" content="Architecture sheet for a FleetPy-based ride-hailing experiment setup: how small YAML config layers are combined by a scenario file, composed into one parameter set per run, and run through the simulator, which data files each layer depends on, which parameters each layer owns, and a worked example of one scenario expanding into eight runs. Pastel block diagrams with tables and copyable commands.">
+<meta name="claude:search" content="Architecture sheet for a FleetPy-based ride-hailing experiment setup: how small YAML config layers are combined by a scenario file, composed into one parameter set per run, and run through the simulator, which data files each layer depends on, which parameters each layer owns, and a worked example of one scenario expanding into four runs. Pastel block diagrams with tables and copyable commands.">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE: clinical architecture sheet, same family as the simulator and event processing sheets.
@@ -155,10 +155,10 @@ ul.notes{padding-left:20px;max-width:80ch}ul.notes li{margin-bottom:8px}
 </section>
 
 <section class="band">
-<h2>One scenario, eight runs</h2>
-<p><code>event_share50_quick.yaml</code> fixes five layers (base_1500_2100, demand, fleet, the controller, the midtown share-50 event) and varies three, two options each: <code>stream</code> × <code>repositioning</code> × <code>forecaster</code>. Names follow <code>{stream}_{repositioning}_{forecaster}</code>, built from each layer's <code>_meta.tag</code>.</p>
+<h2>One scenario, four runs</h2>
+<p><code>T4_midtown.yaml</code> (Table T4) fixes seven layers (base_1500_2100, demand, fleet, the share-50 forecaster, the controller, the Midtown event and the Gemini reader) and varies two, two options each: <code>repositioning</code> × <code>stream</code>. Names follow <code>{stream}_{repositioning}_{forecaster}</code>, built from each layer's <code>_meta.tag</code>.</p>
 <div class="grid8" id="runs"></div>
-<p style="margin-top:14px;font-size:14px;color:var(--mute)">Highlighted: the four runs reported in <code>experiments/README.md</code>, selected with <code>--only</code>. Dashed: composed but not meaningful, because the oracle forecaster is not meant for the controller-informed method. The full product always expands, so pick runs with <code>--only</code>.</p>
+<p style="margin-top:14px;font-size:14px;color:var(--mute)">Highlighted: the three runs that are rows of Table T4. The fourth reads no posts, so it repeats the first. The full-information row comes from <code>T4_full_information.yaml</code>. The full product always expands; pick runs with <code>--only</code>.</p>
 </section>
 
 <section class="band">
@@ -188,7 +188,7 @@ ul.notes{padding-left:20px;max-width:80ch}ul.notes li{margin-bottom:8px}
 {
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* dependency map */
-const L=[["base.yaml","simulator, network, traffic, zones, rules","b"],["demand/","which day, forecaster date","b"],["events/","rq_file: the request file","g"],["fleet/","200 vehicles, start positions","b"],["forecaster/","op_fc_type, model, scales, event rule","p"],["repositioning/","policy, timestep, surge knobs","p"],["event controller/","op_event_*: policy, pricer, cost","p"],["event_processing/","regex only, or regex + Gemini","o"],["stream/","what gets reported (threat model)","g"],["seed/","op_event_stream_seed: repeat streams","g"],["execution/","parallelism, logging, keep_old","b"],["evaluation/","compare.py only: windows, baseline","b"]];
+const L=[["base.yaml","simulator, network, traffic, zones, rules","b"],["demand/","which day, forecaster date","b"],["events/","rq_file: the request file","g"],["fleet/","200 vehicles, start positions","b"],["forecaster/","op_fc_type, model, scales, event rule","p"],["repositioning/","policy, timestep, surge knobs","p"],["event controller/","op_event_*: policy, pricer, cost","p"],["event_processing/","Gemini reads the posts","o"],["stream/","what gets reported (threat model)","g"],["seed/","op_event_stream_seed: repeat streams","g"],["execution/","parallelism, logging, keep_old","b"],["evaluation/","compare.py only: windows, baseline","b"]];
 const D=[["data/networks/","nodes, edges, travel-time + distance matrices, hourly factor"],["data/zones/","63 taxi zones ↔ network nodes"],["data/demand/","2018-11-12_sample_5_1*.csv request files"],["data/events/","event requests (hybrid), true_event.csv (oracle)"],["data/vehicles/ + initial_states/","vehicle type; fleet200_uniform_zones_seed0"],["data/models/xgboost/","lower / median / upper models, event_uplift"],["event_processing/","ingestor JSON, generator config.txt"],["data/fare/fare.csv","mean fare per zone (controller's cost)"],["experiments/streams/","*.json: true and fake events, error specs"]];
 const E=[[0,0],[0,1],[2,2],[2,3,1],[3,4],[4,5],[4,3,1],[6,6],[6,7],[8,8]];
 const H=46,G=10,Y=i=>14+i*(H+G),LX=20,LW=400,DX=640,DW=580;
@@ -206,7 +206,7 @@ const T=[["base.yaml","sim_env, network_type, network_name, nw_dynamic_f, zone_s
 ["policy_configs/forecaster/","op_fc_type, op_temporal_resolution, op_forecast_model_path, quantile, scale, event scale and event model, oracle path",[["xgboost_event","controller-fed"],["xgboost_event_x2"],["xgboost_event_share50"],["xgboost_event_share50_oracle","full info"],["xgboost_upper","90th pct"],["xgboost_gaussian_event","hybrid oracle"],["xgboost_gaussian_event_x2"]]],
 ["policy_configs/repositioning/","op_repo_method, op_repo_timestep, op_repo_horizons, op_repo_lock, op_responsive_*, op_surge_*",[["greedy_15"],["surge_reservation_5"],["surge_reservation_15"],["event_informed_surge_5","full system"],["event_informed_surge_15"],["event_informed_greedy_15"],["event_aware_15","controller moves taxis"]]],
 ["policy_configs/event_verification_controller/","op_event_policy, commit_rule, pricer, pricer_slots, check_cost, timestep, module dir, ingestor config",[["decision_aware"]]],
-["event_processing/","op_event_llm_backend, op_event_llm_model, op_event_llm_usage",[["regex","no LLM"],["llm_gemini","regex + gemini-3.5-flash-lite"]]],
+["event_processing/","op_event_llm_backend, op_event_llm_model, op_event_llm_usage, op_event_llm_fast_path",[["llm_gemini","gemini-3.5-flash-lite reads the posts"]]],
 ["stream/","op_event_source, op_event_scenario_path",[["midtown_accept","clean reports"],["midtown_adversarial","+ fake MSG event"],["noise_only","database day, noise"],["adversarial","database day, misinformation"]]],
 ["seed/","op_event_stream_seed",[["stream0"],["stream1"],["stream2"]]],
 ["execution/","n_parallel_sim, n_cpu_per_sim, evaluate, log_level, keep_old",[["sequential"]]],
@@ -214,10 +214,10 @@ const T=[["base.yaml","sim_env, network_type, network_name, nw_dynamic_f, zone_s
 document.getElementById('layers').innerHTML=T.map(([n,k,o])=>`<tr><td><code>${esc(n)}</code></td><td>${esc(k)}</td><td>${o.map(([a,b])=>`<span class="tag">${esc(a)}${b?` · ${esc(b)}`:''}</span>`).join('')}</td></tr>`).join('');
 
 /* runs */
-const R=[];for(const s of ["accept","adversarial"])for(const r of ["reservation5","informed5"])for(const f of ["share50","oracle50"])R.push([s,r,f]);
-const why={"accept_reservation5_share50":"no event information","accept_informed5_share50":"controller informs the forecast","accept_reservation5_oracle50":"full information","adversarial_informed5_share50":"controller + fake event"};
-document.getElementById('runs').innerHTML=R.map(([s,r,f])=>{const n=`${s}_${r}_${f}`,on=why[n],off=r==="informed5"&&f==="oracle50";
- return `<div class="run${on?' on':''}${off?' off':''}"><b>${esc(n)}</b><span>${esc(on||(off?'oracle + controller: not meaningful':'composed, not reported'))}</span></div>`}).join('');
+const R=[];for(const r of ["reservation5","informed5"])for(const s of ["accept","adversarial"])R.push([s,r,"share50"]);
+const why={"accept_reservation5_share50":"no event information","accept_informed5_share50":"controller reading posts (Gemini)","adversarial_informed5_share50":"controller + fake event (Gemini)"};
+document.getElementById('runs').innerHTML=R.map(([s,r,f])=>{const n=`${s}_${r}_${f}`,on=why[n],off=false;
+ return `<div class="run${on?' on':''}${off?' off':''}"><b>${esc(n)}</b><span>${esc(on||'reads no posts: repeats the first run')}</span></div>`}).join('');
 
 /* data files */
 const F=[["data/networks/nn_fastest_tt.npz","37 MB","Node-to-node fastest travel times","base: network_type NetworkTTMatrix"],
@@ -242,10 +242,11 @@ const F=[["data/networks/nn_fastest_tt.npz","37 MB","Node-to-node fastest travel
 document.getElementById('files').innerHTML=F.map(r=>`<tr><td><code>${esc(r[0])}</code></td><td class="n">${esc(r[1])}</td><td>${esc(r[2])}</td><td>${esc(r[3])}</td></tr>`).join('');
 
 /* commands */
-const C=[["Check what a scenario will run, without running it","python experiments/run.py experiments/scenarios/event_share50_quick.yaml --dry-run"],
-["Run one combination","python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only accept_informed5_share50"],
+const C=[["Check what a scenario will run, without running it","python experiments/run.py experiments/scenarios/T4_midtown.yaml --dry-run"],
+["Run one combination","python experiments/run.py experiments/scenarios/T4_midtown.yaml --only accept_informed5_share50"],
 ["Run every combination in a scenario","python experiments/run.py experiments/scenarios/surge_x2.yaml"],
-["Compare every run of a study with its baseline","python experiments/tools/compare.py event_integration_db"],
+["Compare every run of a study with its baseline","python experiments/tools/compare.py T5_database_day"],
+["Print the report's tables from finished runs","python experiments/tools/make_tables.py T4 T5 --check"],
 ["Turn database events into stream JSONs","python event_processing/database_truth.py --n 4 --max-magnitude 20000 --name db_day"],
 ["Make a request file with event riders","python experiments/tools/add_event_riders.py --event experiments/streams/midtown_1800_accept.json --taxi-share 0.5 --event-scale 0.05 --departure-min 60 --out-suffix midtown_share50"]];
 const box=document.getElementById('cmds');

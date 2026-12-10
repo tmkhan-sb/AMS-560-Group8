@@ -1,80 +1,158 @@
-# AMS-560-Group8
+# AMS-560-Group8: event-aware taxi repositioning
 
-A minimal FleetPy setup for the event-aware repositioning experiments.
+A FleetPy simulation of a Manhattan taxi fleet that reads posts about events, decides which events to believe and
+when to pay for a check, and moves taxis ahead of the crowd. Posts are generated from a list of true events (plus
+planted errors and fake events), Gemini reads them, a decision-aware verification controller turns them into
+beliefs and commitments, and the Surge Reservation repositioner stages taxis on the forecast those beliefs inform.
+This README explains how the code runs and how to reproduce the report's results tables.
+
+## Repository & frozen version
+
+- Repository: FILL IN: GitHub link of this repository
+- Frozen version: the tag `report-final` marks the commit behind the report's tables.
+  ```bash
+  git clone FILL-IN-GITHUB-LINK.git AMS-560-Group8
+  cd AMS-560-Group8
+  git checkout report-final
+  ```
+- Simulator: FleetPy (TUM-VT, commit `c813728`), pruned and changed as logged in `UPSTREAM.md` (MIT notice there).
 
 ```
-AMS-560-Group8/                           # FleetPy (TUM-VT c813728, pruned; see UPSTREAM.md) plus our experiment code
-├── src/                         # FleetPy simulator; our modules sit in src/fleetctrl/{forecast,repositioning}/
-├── data/                        # all inputs, flat: networks/ demand/ zones/ vehicles/ fare/ models/ events/ initial_states/
+AMS-560-Group8/
+├── src/                         # FleetPy simulator; our modules: src/fleetctrl/{forecast,repositioning,event_control}/
+├── data/                        # inputs: networks/ demand/ zones/ vehicles/ fare/ models/ events/ initial_states/
 ├── Demand_Predictor/            # demand model: training data, data pipeline, training script
+├── event_processing/            # post generator, event ingestor (reads posts with Gemini), database_truth.py
+├── database/                    # synthetic event database (true events and misinformation)
 ├── experiments/
 │   ├── configs/                 # small layer files, one home per parameter
-│   │   ├── base.yaml            # simulator, network, fixed traffic factor, service rules
-│   │   ├── demand/  fleet/  events/  execution/
-│   │   └── policy_configs/{repositioning, forecaster, event_verification_controller}/
-│   ├── scenarios/               # which layers to combine, and which to vary
-│   ├── README.md                # how runs and configs work + plan for integrating the full architecture
-│   ├── compose.py               # builds full configs from layers
-│   ├── run.py                   # runs a scenario through FleetPy
-│   └── tools/add_event_riders.py   # adds events' riders to a request file (from a stream JSON)
-├── results/<study>/             # <run>/ outputs, configs/<run>.yaml (composed config + layer hashes)
-├── event_processing/            # stream generator, ingestor, contracts.py (zones, fares, data types), llm_backend.py
-├── database/                    # synthetic event messages (8,400: half true, half misinformation) + generate_event_database.py
-├── UPSTREAM.md                  # what was removed from / changed in upstream FleetPy, and its MIT notice
-├── requirements.txt             # Python packages (pinned)
-├── environment.yml              # conda: Python 3.10 + OpenMP, then requirements.txt
-└── .gitignore
+│   ├── scenarios/               # one file per experiment: which layers to combine and vary
+│   ├── streams/                 # stream JSONs: true events, planted errors, fake events
+│   ├── compose.py  run.py       # build one parameter set per run; run them through FleetPy
+│   └── tools/                   # compare.py, make_tables.py, add_event_riders.py
+├── results/<study>/             # <run>/ outputs; configs/<run>.yaml = parameters + layer hashes (not in git)
+├── docs/diagrams/               # architecture sheets (open in a browser)
+├── requirements.txt             # pinned Python packages
+└── environment.yml              # conda: Python 3.10 + OpenMP, then requirements.txt
 ```
 
-## Run
+## Architecture & execution path
+
+**How a run is made.** A scenario file names config layers. `experiments/compose.py` merges them (two layers
+setting the same parameter is an error, so nothing is overridden silently), expands the `vary` block into one
+parameter set per run, and `experiments/run.py` saves each set with the sha256 of every layer file to
+`results/<study>/configs/<run>.yaml` and runs FleetPy on it. Outputs land in `results/<study>/<run>/`.
+
+```
+experiments/scenarios/<file>.yaml ─► compose.py ─► run.py ─► FleetPy (src/) ─► results/<study>/<run>/
+      layers in experiments/configs/   merge, expand     save configs, simulate   1_user-stats.csv, standard_eval.csv, 4-0_event_*.csv
+```
+
+**Inside an event run (Tables T4 and T5)**, every 15 simulated minutes:
+
+```
+stream JSON (true events, planted errors, fake events)        experiments/streams/
+ ─► posts written for each event                              event_processing/scenario_stream_generator.py
+ ─► spam and duplicate filters, Gemini reads the posts,       event_processing/event_ingestor.py, llm_backend.py
+    claims merged into a belief per event                     (Gemini settings: experiments/configs/event_processing/llm_gemini.yaml)
+ ─► verification controller: check an event when the check   src/fleetctrl/event_control/EventVerificationController.py,
+    is worth its $6.25 cost (a trusted source answers from    src/fleetctrl/repositioning/event_aware_policy.py,
+    the true events), commit to each event by least expected  optimizer_rt_pricer.py, OptimizerRT.py
+    regret, priced with OptimizerRT
+ ─► XGBoost forecast plus the believed events × commitment    src/fleetctrl/forecast/XGBoostDemandForecast.py
+ ─► Surge Reservation stages taxis on that forecast           src/fleetctrl/repositioning/EventInformedSurgeRepositioning.py,
+                                                              ReservedSurgeRepositioning.py
+ ─► FleetPy dispatches riders                                 src/
+```
+
+The baselines use the same layers without the controller (`ReservedSurgeRepositioning`, `GreedyZoneRepositioning`),
+so they read no posts. `docs/diagrams/` has a sheet for each part, and `experiments/README.md` describes the layers
+and the event pipeline in detail.
+
+## Environment & dependencies
+
+- Python 3.10 (`environment.yml`); also tested with Python 3.13. Packages are pinned in `requirements.txt`
+  (numpy 2.2.6, pandas 2.2.3, SciPy 1.15.2, xgboost 3.2.0, scikit-learn 1.7.2, PyYAML 6.0.2, pyproj 3.7.0).
+- Tested on macOS and Linux. A laptop is enough.
 
 ```bash
-conda env create -f environment.yml          # or, without conda (macOS: brew install libomp first):
-conda activate fresh                         #   python3.10 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
-python experiments/run.py experiments/scenarios/surge_x2.yaml --dry-run   # show the 6 composed configs
-python experiments/run.py experiments/scenarios/surge_x2.yaml             # run them
+conda env create -f environment.yml && conda activate fresh
+# or without conda (macOS: brew install libomp first, for xgboost):
+python3.10 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 ```
 
-`keep_old: true` (in `configs/execution/sequential.yaml`) skips any run that already has a `final_state.csv` in its results folder.
+- **Gemini API key (Tables T4 and T5).** The runs with the controller call Gemini (`gemini-3.5-flash-lite`,
+  temperature 0). Get a key at https://aistudio.google.com/apikey and set it in the terminal you run from:
+  ```bash
+  export GEMINI_API_KEY="your-key"              # macOS / Linux
+  $env:GEMINI_API_KEY="your-key"                # Windows PowerShell
+  ```
+  Never put the key in a file or commit it. Without the key, a run that reads posts stops before it starts; one
+  test call at start-up also stops it on a bad key. The runs without the controller need no key.
 
-## Demand model (XGBoost)
+## Reproduction procedure
 
-The forecaster loads the trained models from `data/models/xgboost/`. They were produced by the code in
-`Demand_Predictor/` (originally in chanelfraikin/AMS-560-Project, commit 5c427e8):
+All commands run from the repository root. `keep_old: true` skips a run whose folder already has
+`final_state.csv`, so delete `results/<study>/<run>/` to rerun it.
 
-| File | What it does |
-|---|---|
-| `training_data.csv` | 118,813 zone-hours of NYC yellow-taxi pickups, 27 Aug - 30 Sep 2026, 262 TLC zones, with PredictHQ events (1,522 event-hours) |
-| `data_pipeline.py` | Builds `training_data.csv`: hourly pickups per zone from the TLC trip records, joined with PredictHQ events (attendance >= 300) |
-| `fit_event_uplift.py` | Trains the three XGBoost quantile models (0.1 / 0.5 / 0.9) on quiet zone-hours and fits the additive event-uplift table; writes the models, `metadata.json` and `event_uplift.json` (with the hold-out errors) to `data/models/xgboost/` |
-| `demand_predictor.py` | Standalone version of the model class, for quick predictions |
-
-Retrain the models from the committed data:
+### Tables T4 and T5
 
 ```bash
-python Demand_Predictor/fit_event_uplift.py
+export GEMINI_API_KEY="your-key"
+python experiments/run.py experiments/scenarios/T4_midtown.yaml                # 4 runs, 15:00-21:00
+python experiments/run.py experiments/scenarios/T4_full_information.yaml       # 1 run, no key needed
+python experiments/run.py experiments/scenarios/T4_repositioner_ablation.yaml  # 4 runs
+python experiments/run.py experiments/scenarios/T5_database_day.yaml           # 4 runs, full day
+python experiments/tools/make_tables.py T4 T5 --check
 ```
 
-Rebuilding the training data from scratch needs `pip install duckdb geopandas predicthq` and a PredictHQ
-access token (PredictHQ is a licensed data source). The TLC trip files are public and are downloaded automatically:
+| Table | Scenario files | Results folder | Gemini runs |
+|---|---|---|---|
+| T4 | `T4_midtown.yaml`, `T4_full_information.yaml`, `T4_repositioner_ablation.yaml` | `results/T4_midtown/` | the 4 controller runs |
+| T5 | `T5_database_day.yaml` | `results/T5_database_day/` | the 2 controller runs |
 
-```bash
-export PREDICTHQ_TOKEN=...
-python Demand_Predictor/data_pipeline.py
-```
+`make_tables.py` prints each table in the report's layout and, with `--check`, compares every value with the
+report. Add `--latex results/tables` or `--csv results/tables` to write the tables as files.
 
-## Building a config
+`python experiments/tools/compare.py T4_midtown` (or `T5_database_day`) writes every metric of every run, each
+against its no-information baseline, to `results/<study>/comparison.csv`.
 
-A scenario lists layers. `compose.py` merges them in order, and refuses a key that two layers both set,
-so no value is overridden silently. A layer can `extends:` a sibling to change a few keys, for example
-`surge_reservation_15` = `surge_reservation_5` with `op_repo_timestep: 900`. `_meta.tag` values name the runs.
-`${data}` and `${root}` expand to absolute paths.
+### Tables T1 to T3
 
-## Status
+Being added: the configurations for T1, T2 and the forecast ablation of T3, and these tables in `make_tables.py`.
+The main T3 rows come from `python experiments/run.py experiments/scenarios/surge_x2.yaml`.
 
-- `surge_x2` reproduces surge_policy_comparison X2: configs match the originals parameter for parameter,
-  and input data match by hash.
-- Event-aware controller, CommittedSurge and GaussianNoiseForecast are ported but not exercised by a scenario yet.
-- The LLM link (`op_event_llm_url`) still goes through the old `src/run_system.py`, which is not ported;
-  without it the ingestor uses its regex extractor.
-- Planned layers not built yet: stream/threat model, event processing (LLM), evaluation (warm-up 00:00–08:00, baseline).
+### Demand model (optional)
+
+The forecaster loads the trained models in `data/models/xgboost/`. `python Demand_Predictor/fit_event_uplift.py`
+retrains them from the committed `Demand_Predictor/training_data.csv` in about a minute. Rebuilding the training
+data itself needs `pip install duckdb geopandas predicthq` and a PredictHQ token (`export PREDICTHQ_TOKEN=...`,
+licensed data): `python Demand_Predictor/data_pipeline.py`.
+
+## Verification & ownership
+
+**Checks you can run**
+
+- `make_tables.py --check` compares every printed value with the report. Rows from runs without Gemini must match
+  exactly. Gemini at temperature 0 is close to, but not exactly, deterministic, so a Gemini row that differs is
+  marked `~` instead of failing.
+- Under each table, `make_tables.py` lists every Gemini run's calls and failed posts (posts whose Gemini call
+  failed). Failed posts should be 0. Every prompt and answer is in the run's `4-0_event_llm_log.jsonl`.
+- `results/<study>/configs/<run>.yaml` holds each run's full parameters and the sha256 of every layer file used,
+  so a run can be traced to its exact configuration.
+
+**What we checked.** Every T4 and T5 row without Gemini was rerun from a clean copy of this repository on a
+second machine (Linux, Python 3.13) and matched the report exactly.
+
+**Ownership**
+
+| Component | Code | Owner |
+|---|---|---|
+| Simulation setup, layered configs, run and table tools | `experiments/`, `UPSTREAM.md` | FILL IN |
+| Demand model and forecaster | `Demand_Predictor/`, `src/fleetctrl/forecast/` | FILL IN |
+| Event database and true events | `database/`, `event_processing/database_truth.py` | FILL IN |
+| Post generator and Gemini ingestor | `event_processing/` | FILL IN |
+| Verification controller | `src/fleetctrl/event_control/`, `event_aware_policy.py`, `optimizer_rt_pricer.py` | FILL IN |
+| OptimizerRT | `src/fleetctrl/repositioning/OptimizerRT.py` | FILL IN |
+| Repositioning policies | `src/fleetctrl/repositioning/` (Greedy, Surge Reservation, event-informed) | FILL IN |
+| Experiments and report tables | `experiments/scenarios/`, `experiments/tools/make_tables.py` | FILL IN |

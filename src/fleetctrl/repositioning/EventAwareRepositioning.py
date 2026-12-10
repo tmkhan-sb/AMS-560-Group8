@@ -91,10 +91,10 @@ class EventAwareRepositioning(GreedyZoneRepositioning):
             planned_moves=int(sum(m.count for m in moves)), assigned_moves=len(changed),
             verifications_used=self.ctrl.controller.used, check_cost=step_spend,
             check_spend_total=self.ctrl.controller.spent, objective=log.predicted_cost + step_spend, executor=self.ctrl.executor,
-            extractor="llm" if self.ctrl.llm is not None else "regex",
+            extractor="llm" if self.ctrl.llm is not None else "parser",
             **self.ctrl._llm_counts())],
             ["sim_time", "horizon_end", "policy", "reports_ingested", "events", "optimizer", "forecast_requests", "idle",
              "arrivals", "predicted_cost", "planned_moves", "assigned_moves", "verifications_used", "check_cost",
              "check_spend_total", "objective", "executor", "extractor",
-             "llm_calls", "llm_errors", "llm_memo_hits", "llm_failed"])
+             "llm_calls", "llm_errors", "llm_memo_hits", "llm_failed", "llm_retries", "llm_skipped"])
         return changed

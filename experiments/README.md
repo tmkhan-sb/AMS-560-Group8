@@ -1,12 +1,12 @@
 # Experiments: how runs and configs work, and how to integrate the full architecture
 
-Part 1 explains the current setup (what reproduces X2 today). Part 2 lists what has to change to run the
-full event-aware architecture: event database → event generator → event processing (LLM) → verification
-controller → surge repositioner → FleetPy → metrics.
+Part 1 explains how runs and configs work. Part 2 describes the event-aware architecture as built (event
+database → post generator → event processing with Gemini → verification controller → surge repositioner →
+FleetPy → metrics) and how Tables T4 and T5 are run. The appendix keeps the integration plan for the record.
 
 ---
 
-## Part 1 — The current setup
+## Part 1 — How runs and configs work
 
 ### The flow
 
@@ -43,7 +43,11 @@ Every FleetPy parameter has exactly **one home**: one layer.
 | `fleet/` | Fleet size, vehicle type, starting positions | `fleet200_uniform` |
 | `policy_configs/forecaster/` | Demand forecaster and its settings | `xgboost_gaussian_event_x2` |
 | `policy_configs/repositioning/` | Repositioning policy and its settings | `greedy_15`, `surge_reservation_5`, `surge_reservation_15` |
-| `policy_configs/event_verification_controller/` | Event-aware controller settings | not used yet |
+| `policy_configs/event_verification_controller/` | Event-aware controller settings (`op_event_*`) | not used (T4, T5: `decision_aware`) |
+| `stream/` | What gets reported: `op_event_scenario_path` to a stream JSON in `experiments/streams/` (true events, planted errors, fake events) | not used (T4: `midtown_accept`, `midtown_adversarial`; T5: `noise_only`, `adversarial`) |
+| `event_processing/` | Who reads the posts: `llm_gemini` (key from `GEMINI_API_KEY`) | not used (T4, T5) |
+| `seed/` | `op_event_stream_seed`: a new post stream for the same events | not used (T5: `stream0`) |
+| `evaluation/` | Settings for `tools/compare.py` (warm-up, event window and zones, baseline); never passed to FleetPy | not used (T4, T5) |
 | `execution/` | Parallelism, logging, `keep_old`. These must never change results. | `sequential` |
 
 Inside a layer:
@@ -88,28 +92,28 @@ delete old results to rerun a simulation.
 
 ---
 
-## Part 2 — Integrating the full architecture
+## Part 2 — The event-aware architecture
 
 ### Where each component stands
 
 | Diagram component | Code today | Status |
 |---|---|---|
-| Test runner | `experiments/` (scenarios + `run.py`) | Works. Needs stream, LLM and evaluation layers. |
-| Event truth database | `database/messages_input.csv`, `messages_ground_truth.csv`, `generate_event_database.py` | Data only; nothing reads it yet |
-| Event generator | `event_processing/event_stream_generator.py` | Works, but makes its own truth from a scenario JSON (in-memory) |
-| Event processing and management (+ LLM processor) | `event_processing/event_ingestor.py`, `llm_backend.py`, `run_remote.py` | Works with the regex/mock extractor. **LLM link fixed (D.1):** `op_event_llm_backend` + `op_event_llm_url`, no `run_system.py` needed |
+| Test runner | `experiments/` (scenarios + `run.py`) | Works, with stream, event processing (Gemini) and evaluation layers |
+| Event truth database | `database/messages_input.csv`, `messages_ground_truth.csv`, `generate_event_database.py` | Read by `event_processing/database_truth.py`, which selects the four events of T5 (C below) |
+| Event generator | `event_processing/scenario_stream_generator.py` (controller runs), `event_stream_generator.py` (live mode) | Works: writes the posts for the events of a stream JSON, with its planted errors |
+| Event processing and management (+ LLM processor) | `event_processing/event_ingestor.py`, `llm_backend.py`, `run_remote.py` | Works: Gemini reads the posts (`event_processing/llm_gemini`, D below) |
 | XGBoost forecaster | `src/fleetctrl/forecast/XGBoostDemandForecast.py` | Works; supports what-if event tables |
 | Event-aware verification controller (+ OptimizerRT) | `src/fleetctrl/event_control/EventVerificationController.py` (helper: ingestor, beliefs, verify, logging), `src/fleetctrl/repositioning/event_aware_policy.py` (controller), `optimizer_rt_pricer.py` (regret pricing), `EventInformedSurgeRepositioning.py` (feeds the surge repositioner), `EventAwareRepositioning.py` (comparison: controller moves taxis) | **Done (B).** Informs the surge repositioner through the forecaster; see "Verification controller integration" below |
 | Surge repositioner | `src/fleetctrl/repositioning/ReservedSurgeRepositioning.py` | Works, unchanged; with `EventInformedSurgeRepositioning` its forecast includes the controller's believed events |
 | FleetPy simulator | `src/` | Works |
-| Metrics vs baseline | `standard_eval.csv` per run; dashboards in the original repo | No evaluation layer or comparison script in AMS-560-Group8 yet |
+| Metrics vs baseline | `evaluation/` layers, `tools/compare.py`, `tools/make_tables.py` | Works: every run against its baseline, and the report's tables |
 
-### Verification controller integration (done)
+### Verification controller integration
 
 **Data flow, one way.** Each controller step (`op_event_timestep`, default 900 s):
 
 ```
-reports up to now -> ingestor (regex or LLM) -> beliefs per event (exists, location, end time, size)
+reports up to now -> ingestor (Gemini) -> beliefs per event (exists, location, end time, size)
   -> controller: filters (size < 200 ignored; size > capacity capped, rejected only if existence is weak;
                  social-only belief capped at 0.55)
               -> verify an attribute or existence when its value of information > check cost ($6.25),
@@ -142,25 +146,22 @@ All need `policy_configs/forecaster/xgboost_event` (or `_x2`): `XGBoostDemandFor
   pricer, `op_event_pricer_slots: all | peak`, check cost, controller step, module dir).
 - `stream/*.yaml`: the threat model, `op_event_scenario_path` to a JSON in `experiments/streams/`
   (events, `error_spec`, fake events). Same riders (`events/` layer) across streams, so only the information changes.
-- LLM: add `op_event_llm_backend: colab | ollama | vllm | claude` and `op_event_llm_url` (and optionally
-  `op_event_llm_model`, `op_event_llm_usage`) to an `event_processing/` layer. One test call is made at
-  start-up, so a dead link fails before the run.
+- `event_processing/llm_gemini.yaml`: `op_event_llm_backend: gemini`, `op_event_llm_model`, `op_event_llm_usage`
+  and `op_event_llm_fast_path` (other backends: colab | ollama | vllm | claude, with `op_event_llm_url`). One test
+  call is made at start-up, so a dead link or a bad key fails before the run.
 
 **Run**
 
 ```bash
-python experiments/run.py experiments/scenarios/event_integration_quick.yaml   # 15:00-21:00, 4 runs
-python experiments/run.py experiments/scenarios/event_integration.yaml         # full day
+python experiments/run.py experiments/scenarios/T4_midtown.yaml        # Table T4: one event, 15:00-21:00
+python experiments/run.py experiments/scenarios/T5_database_day.yaml   # Table T5: four database events, full day
 ```
 
 **Outputs** (per run, besides FleetPy's): `4-0_event_beliefs.csv` (belief, stakes, commitment per event and
 step), `4-0_event_signals.csv` (verify / accept / drop / stop-tracking), `4-0_event_handoff.csv` (desired demand
 per zone), `4-0_event_forecast_table.csv` (the event table handed to the forecaster), `4-0_event_decisions.csv`.
 
-**Still open:** C (`database_truth.py`: database -> stream JSON), E (evaluation layer and comparison script),
-and running the LLM backends end to end.
-
-### Midtown event test with the 50% taxi rule
+### Table T4: Midtown event with the 50% taxi rule
 
 One 15,000-attendee event at Midtown Center (TLC zone 161) ending at 18:00. Event riders = attendance x 0.5
 (taxi share) x 0.05 (demand sample) = 375 expected, 383 drawn, departing uniformly over the hour after the end.
@@ -176,41 +177,27 @@ The forecaster uses the same rule, so injected riders and forecast agree.
   `python experiments/tools/add_event_riders.py --event experiments/streams/midtown_1800_accept.json --taxi-share 0.5 --event-scale 0.05 --departure-min 60 --out-suffix midtown_share50`
 - Layers: `base_1500_2100`, `events/midtown_1800_share50`, `forecaster/xgboost_event_share50` (+ `_oracle`),
   `stream/midtown_accept`, `stream/midtown_adversarial` (adds a fake MSG campaign, zone 186, 18:15).
-- Scenario: `scenarios/event_share50_quick.yaml` (15:00-21:00, 200 vehicles).
+- Scenarios (15:00-21:00, 200 vehicles), all writing to `results/T4_midtown/`: `T4_midtown.yaml` (no event
+  information and the controller, each with the `midtown_accept` and `midtown_adversarial` streams),
+  `T4_full_information.yaml` (the oracle forecaster, no controller) and `T4_repositioner_ablation.yaml` (greedy
+  and Surge Reservation every 15 minutes, without and with the controller).
 
-**Run** (the four reported runs)
-
-```bash
-python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only accept_reservation5_share50     # no event info
-python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only accept_informed5_share50        # controller
-python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only accept_reservation5_oracle50    # full info
-python experiments/run.py experiments/scenarios/event_share50_quick.yaml --only adversarial_informed5_share50   # controller + fake event
-```
-
-Baselines and the LLM, same event and data:
+**Run**
 
 ```bash
-python experiments/run.py experiments/scenarios/event_share50_greedy.yaml    # greedy_15, without and with the controller
-python experiments/run.py experiments/scenarios/event_share50_surge15.yaml   # surge_reservation_15, without and with the controller
-export GEMINI_API_KEY=<key>                                                   # never in a file
-python experiments/run.py experiments/scenarios/event_share50_llm.yaml       # the 6 controller runs with Gemini reading the posts
+export GEMINI_API_KEY=<key>                                                       # never in a file
+python experiments/run.py experiments/scenarios/T4_midtown.yaml                  # no event info; controller (+ fake event)
+python experiments/run.py experiments/scenarios/T4_full_information.yaml         # full info (no key needed)
+python experiments/run.py experiments/scenarios/T4_repositioner_ablation.yaml    # greedy_15 and surge_reservation_15, without and with the controller
+python experiments/tools/make_tables.py T4 --check                               # Table T4 and its ablation, checked against the report
+python experiments/tools/compare.py T4_midtown                                   # every metric -> results/T4_midtown/comparison.csv
 ```
 
-Results table (served event riders and other riders, waits in zone 161 from 18:00 to 19:00, verifications, fake
-event accepted or rejected, and each informed run minus the same repositioner without event info). The quick, greedy
-and surge15 scenarios share the study `event_share50_quick`, so one command covers all their runs:
-
-```bash
-python experiments/tools/compare.py event_share50_quick   # writes results/event_share50_quick/comparison.csv
-python experiments/tools/compare.py event_share50_llm     # the Gemini runs
-```
-
-The settings are in `evaluation/midtown_share50.yaml`. The reported midtown numbers (event riders served: 27.2% no
-event info, 54.0% controller, 54.3% full info, 51.7% controller with the fake event) are the
-`event_riders_served_%` column.
-
-`event_processing/llm_gemini.yaml` sets `op_event_llm_backend: gemini` (new in `llm_backend.make_backend`: Gemini's
-OpenAI-compatible endpoint, key from `GEMINI_API_KEY`). Only runs with the controller read posts, so only those are repeated with the LLM.
+`compare.py` reports served event riders and other riders, waits in zone 161 from 18:00 to 19:00, verifications,
+fake events accepted or rejected, Gemini calls and failed posts, and each informed run minus the same repositioner
+without event info. The settings are in `evaluation/midtown_share50.yaml`. The reported numbers (event riders
+served: 27.2% no event info, 54.0% controller, 54.3% full info, 51.7% controller with the fake event) are the
+`event_riders_served_%` column. Only runs with the controller read posts, so only those call Gemini.
 
 ### Steps C, D and E: what was built (database events, LLM layers, comparison)
 
@@ -241,27 +228,34 @@ events of a stream JSON); `event_processing/event_stream_generator.py` is the li
   --event-scale 0.05 --taxi-share 0.5 --out-suffix db_day` gives 1,275 riders (`events/database_day`).
 - Layers: `stream/noise_only`, `stream/adversarial`, `events/database_day`.
 
-**D. LLM layers.** `event_processing/regex` (no LLM) and `event_processing/llm_gemini` (Gemini on top of the
-regex reader; key from `export GEMINI_API_KEY=...`, never a file). `op_event_ingestor_config` keeps its one home
-in the controller layer. Every prompt and answer is written to `4-0_event_llm_log.jsonl` in the run folder, with
+**D. Gemini layer.** `event_processing/llm_gemini` makes Gemini (`gemini-3.5-flash-lite`, through its
+OpenAI-compatible endpoint in `llm_backend.make_backend`) read the posts; the key comes from
+`export GEMINI_API_KEY=...`, never a file.
+`op_event_ingestor_config` keeps its one home in the controller layer. Every prompt and answer is written to `4-0_event_llm_log.jsonl` in the run folder, with
 counts in `4-0_event_llm.csv`; temperature is 0. Repeated seeds: `seed/stream0`, `stream1`, `stream2`
 (`op_event_stream_seed`, new report streams for the same events).
 
-**E. Scenario and comparison.** `experiments/scenarios/event_integration_db.yaml` is the README scenario with the
-database layers: [surge_reservation_5, event_informed_surge_5] x [noise_only, adversarial] x [regex, llm_gemini],
-full day. The forecaster is `xgboost_event_share50` (the same taxi-share rule as the injected riders).
+**E. Scenario and comparison (Table T5).** `experiments/scenarios/T5_database_day.yaml` runs the database layers:
+[surge_reservation_5, event_informed_surge_5] x [noise_only, adversarial], with Gemini reading the posts, full day. The forecaster is `xgboost_event_share50` (the same taxi-share rule as the injected riders).
 `evaluation/database_day` holds the warm-up (00:00-08:00 excluded), the event window and zones, and the
-baseline. `experiments/tools/compare.py event_integration_db` writes `results/event_integration_db/comparison.csv`:
+baseline. `experiments/tools/compare.py T5_database_day` writes `results/T5_database_day/comparison.csv`:
 served riders, event riders, event-zone requests and wait times, empty repositioning km, verification spend,
-misinformation accepted or rejected, and LLM calls, each against the baseline.
+misinformation accepted or rejected, and Gemini calls and failed posts, each against the baseline.
+`experiments/tools/make_tables.py T5 --check` prints Table T5 and checks it against the report.
 
 ```bash
 python event_processing/database_truth.py          # only to rebuild the streams (already included)
-python experiments/run.py experiments/scenarios/event_integration_db.yaml --only regex
-export GEMINI_API_KEY=...
-python experiments/run.py experiments/scenarios/event_integration_db.yaml --only gemini
-python experiments/tools/compare.py event_integration_db
+export GEMINI_API_KEY=...                          # never in a file
+python experiments/run.py experiments/scenarios/T5_database_day.yaml
+python experiments/tools/compare.py T5_database_day
+python experiments/tools/make_tables.py T5 --check
 ```
+
+---
+
+## Appendix: the integration plan (done)
+
+Kept for the record. Everything below is built; where it differs, Part 2 describes the code.
 
 ### A. Forecaster: drop the hybrid, use `XGBoostDemandForecast`
 
@@ -414,13 +408,8 @@ What is missing:
    - `run_remote.ColabHTTPBackend(url)` for the notebook server's OpenAI-compatible URL.
 
    Then do a one-call health check before the run starts, so a dead link fails fast instead of silently
-   falling back to regex.
+   falling back to the built-in parser.
 2. **A config layer** `event_processing/`:
-   ```yaml
-   # event_processing/regex.yaml        -> no LLM (baseline, free, deterministic)
-   _meta: {tag: regex}
-   op_event_ingestor_config: ${root}/event_processing/file_event_ingestor_config.json
-   ```
    ```yaml
    # event_processing/llm_local.yaml
    _meta: {tag: llm}
@@ -447,7 +436,7 @@ vary:
   repositioning: [policy_configs/repositioning/surge_reservation_5,           # baseline: no event information
                   policy_configs/repositioning/event_informed_surge_5]        # the full system
   stream: [stream/noise_only, stream/adversarial]
-  event_processing: [event_processing/regex, event_processing/llm_local]
+  event_processing: [event_processing/llm_local]
 name: "{stream}_{event_processing}_{repositioning}_seed{random_seed}"
 execution: execution/sequential
 ```
@@ -493,16 +482,15 @@ cleanup), so the integration never changes the baseline.
    (reliability 0.99). 1,060 database messages carry it. This matters only if database messages are ever
    streamed into the ingestor (not the chosen option). If so, map them to `feed`, or verification is free.
    The generator's own `trusted` reports are only produced as verification answers.
-5. **The LLM link is not ported.** `EventAwareRepositioning._connect_llm` imports `run_system`
-   (`install_llm_link`, `check_link`) from the original repo, which AMS-560-Group8 does not have. Setting
-   `op_event_llm_url` today fails at start-up. Without it, the ingestor uses its regex/mock extractor. See D.
+5. **Fixed: the LLM link is ported.** `EventVerificationController._connect_llm` builds the client with
+   `llm_backend.make_backend` (Gemini in T4 and T5) and makes one test call before the run. See D.
 6. **Uplift-based riders are far fewer than X2's.** X2's rider files (made by the original
    `surge_policy_comparison/prepare.py`) add a fixed 200 riders in 18:00–18:20. `add_event_riders.py` adds
    what the fitted uplift implies. A 15,000-person event at a 5% sample (`--event-scale 0.05`) gives only about
    9 riders spread over six hours. Choose the event scale deliberately, and do not compare surge results
    across the two injection methods without saying so.
-7. **The controller moves vehicles itself.** `EventAwareRepositioning` dispatches the OptimizerRT plan instead
-   of informing the surge repositioner, and requires `XGBoostDemandForecast`. See B.
+7. **Fixed: the controller informs the surge repositioner.** `EventInformedSurgeRepositioning` feeds the believed
+   events to the forecaster; `EventAwareRepositioning` (the controller moves vehicles) is kept for comparison. See B.
 8. **`op_event_source: "live_bridge"` depends on code that was not ported** (`run_everything.py`,
    `LiveEventSimulationBridge`). Only `"scenario"` works in AMS-560-Group8.
 9. **`keep_old` checks `final_state.csv`, not the folder.** A half-finished run is rerun, and a finished one

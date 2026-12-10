@@ -1,7 +1,8 @@
 """Compare each run of a study against its no-information baseline.
 
-    python experiments/tools/compare.py event_integration_db
-    python experiments/tools/compare.py event_integration_db --out results/event_integration_db/comparison.csv
+    python experiments/tools/compare.py T4_midtown        # Table T4 (all T4_* scenarios write to results/T4_midtown)
+    python experiments/tools/compare.py T5_database_day   # Table T5
+    python experiments/tools/compare.py T5_database_day --out results/T5_database_day/comparison.csv
 
 Reads the scenario's evaluation layer (scenario key `evaluation:`, e.g. evaluation/database_day: warm-up end,
 event window, event zones, baseline repositioning tag) and, per run, results/<study>/<run>/:
@@ -95,16 +96,19 @@ def run_metrics(folder, params, ev, node_to_tlc):
     llm = folder / "4-0_event_llm.csv"
     if llm.is_file():
         last = pd.read_csv(llm).iloc[-1]
-        out.update({"llm_calls": int(last["llm_calls"]), "llm_errors": int(last["llm_errors"])})
+        count = lambda k: int(last[k]) if k in last and pd.notna(last[k]) else float("nan")
+        out.update({"llm_calls": count("llm_calls"), "llm_errors": count("llm_errors"),
+                    "llm_retries": count("llm_retries"),
+                    "llm_failed": count("llm_failed"),     # posts whose LLM call failed (the built-in parser read them)
+                    "llm_skipped": count("llm_skipped")})  # posts the LLM never read (empty in runs made before this count)
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("study", help="scenario file name in experiments/scenarios (= the study)")
-    ap.add_argument("--out", help="CSV to write (default results/<study>/comparison.csv)")
-    args = ap.parse_args()
-    scenario = yaml.safe_load((EXPERIMENTS / "scenarios" / f"{args.study}.yaml").read_text())
+def study_table(scenario_name):
+    """(study, table): the metrics of every finished run in results/<study> (the study of
+    experiments/scenarios/<scenario_name>.yaml), each against its no-information baseline; table is None
+    when no run has finished."""
+    scenario = yaml.safe_load((EXPERIMENTS / "scenarios" / f"{scenario_name}.yaml").read_text())
     study = scenario["study"]
     meta = _layer(scenario["evaluation"])["_meta"]
     ev = {"warmup_end": _clock(meta["warmup_end"]), "window": [_clock(t) for t in meta["event_window"]],
@@ -132,7 +136,7 @@ def main():
         rows.append({"run": run, "baseline": any(f"_{b}_" in f"_{run}_" for b in base_tags.values()),
                      **run_metrics(folder, params, ev, node_to_tlc)})
     if not rows:
-        raise SystemExit(f"no finished runs in results/{study}")
+        return study, None
     table = pd.DataFrame(rows).set_index("run")
 
     # each run against the baseline run with the same stream, event processing and seed
@@ -159,6 +163,17 @@ def main():
         if col in table:
             table[f"{col}_vs_baseline"] = [table.loc[r, col] - table.loc[b, col] if (b := base_of(r)) else float("nan")
                                            for r in table.index]
+    return study, table
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("study", help="scenario file name in experiments/scenarios (= the study)")
+    ap.add_argument("--out", help="CSV to write (default results/<study>/comparison.csv)")
+    args = ap.parse_args()
+    study, table = study_table(args.study)
+    if table is None:
+        raise SystemExit(f"no finished runs in results/{study}")
     out = Path(args.out) if args.out else ROOT / "results" / study / "comparison.csv"
     table.round(2).to_csv(out)
     with pd.option_context("display.max_columns", None, "display.width", 250):

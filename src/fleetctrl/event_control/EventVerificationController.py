@@ -50,12 +50,14 @@ ingestor of the running LiveEventSimulationBridge (run_everything.py), whose
 rolling storyline keeps many events at once, and answer verify requests from
 its generator's truth database (bridge messages carry the storyline event_id).
 
-LLM reading: op_event_llm_backend (colab | ollama | vllm | claude) and op_event_llm_url / op_event_llm_model.
+LLM reading: op_event_llm_backend (colab | ollama | vllm | claude | gemini) and op_event_llm_url / op_event_llm_model.
 colab is the model-server notebook's OpenAI-compatible URL (run_remote.ColabHTTPBackend); the others come
 from llm_backend.make_backend. The ingestor then uses that model to screen each report and extract event
 type, location, start and end time and crowd size. One test call is made at start-up, so a dead link fails
-fast. op_event_llm_usage sets IngestorConfig.LLM_usage (1.0 = every report goes to the LLM);
-op_event_llm_generator also writes the report text with the LLM. Without a backend the regex extractor is
+fast. op_event_llm_usage sets IngestorConfig.LLM_usage (1.0 = the LLM's reading wins for every field it fills);
+op_event_llm_fast_path false sends every report that passes the spam and duplicate filters to the LLM (true lets
+a report the built-in parser reads completely skip it; unset keeps the ingestor config's llm_fast_path).
+op_event_llm_generator also writes the report text with the LLM. Without a backend the built-in rule-based parser is
 used and no LLM is ever called. LLM calls, errors and the ingestor's llm_failed count are logged per step.
 
 Verification controller settings in the scenario JSON (all optional):
@@ -105,7 +107,7 @@ EVENT_CONTROLLER_PARAMETERS = ["op_weight_on_fc", "op_event_policy", "op_event_b
                                   "op_event_lookahead_slots", "op_event_max_move_minutes",
                                   "op_event_source", "op_event_commit_rule", "op_event_ingest_batch_min",
                                   "op_event_executor", "op_event_pricing_slots", "op_event_pricer",
-                                  "op_event_pricer_slots", "op_event_stream_seed"]
+                                  "op_event_pricer_slots", "op_event_stream_seed", "op_event_llm_fast_path"]
 
 METERS_PER_MILE = 1609.344
 
@@ -392,9 +394,14 @@ class EventVerificationController:
             usage = float(operator_attributes.get("op_event_llm_usage") or 1.0)
             if not 0 < usage <= 1:
                 raise ValueError("op_event_llm_usage must be in (0, 1]")
-            # Keep the regex reader as the base and let the ingestor layer the LLM on top (HybridExtractor).
+            # Keep the built-in parser as the base and let the ingestor layer the LLM on top (HybridExtractor).
             # Setting extractor to a backend name would make the ingestor build its own client from that name.
             ing_cfg.extractor = "mock"
+            # op_event_llm_fast_path: false = every report that passes the spam and duplicate filters goes to the LLM;
+            # true = a report the built-in parser reads completely (place, end time, crowd size) skips it.
+            fast_path = operator_attributes.get("op_event_llm_fast_path")
+            if fast_path not in (None, "") and not (isinstance(fast_path, float) and math.isnan(fast_path)):
+                ing_cfg.llm_fast_path = str(fast_path).strip().lower() in ("1", "1.0", "true", "yes")
         else:
             # No link: never let the ingestor build a default (Claude) client on its own.
             usage = 0.0 if ing_cfg.extractor == "mock" else None
@@ -458,13 +465,13 @@ class EventVerificationController:
 
     @staticmethod
     def _connect_llm(operator_attributes):
-        """LLM client for the ingestor, or None (regex extractor).
+        """LLM client for the ingestor, or None (built-in parser only).
 
         op_event_llm_backend: colab (default when op_event_llm_url is set: the model-server notebook's
         OpenAI-compatible URL, run_remote.ColabHTTPBackend) | ollama | vllm | claude | gemini (llm_backend.make_backend;
         the Claude / Gemini keys come from the ANTHROPIC_API_KEY / GEMINI_API_KEY environment variables, never from a config).
         One extraction call is made before the run starts, so a dead link fails here instead of silently
-        falling back to regex."""
+        falling back to the built-in parser."""
         def given(key):
             v = operator_attributes.get(key)
             return None if v in (None, "") or (isinstance(v, float) and math.isnan(v)) else str(v)
@@ -491,11 +498,12 @@ class EventVerificationController:
 
     def _llm_counts(self):
         if self.llm is None:
-            return dict(llm_calls=0, llm_errors=0, llm_memo_hits=0, llm_failed=0, llm_retries=0)
+            return dict(llm_calls=0, llm_errors=0, llm_memo_hits=0, llm_failed=0, llm_retries=0, llm_skipped=0)
         return dict(llm_calls=getattr(self.llm, "call_count", 0), llm_errors=getattr(self.llm, "error_count", 0),
                     llm_retries=getattr(self.llm, "retry_count", 0),
                     llm_memo_hits=getattr(self.llm, "memo_hits", 0),
-                    llm_failed=int(self.ingestor.stats.get("llm_failed", 0)))
+                    llm_failed=int(self.ingestor.stats.get("llm_failed", 0)),
+                    llm_skipped=int(self.ingestor.stats.get("llm_skipped", 0)))   # reports the LLM never read (fast path)
 
     # --------------------------------------------------------------- demand
     def _event_table(self, values):
@@ -735,7 +743,8 @@ class EventVerificationController:
             # cumulative LLM use: calls, failures and retries so far
             self._append(self.llm_file, [dict(sim_time=sim_time, backend=self.llm.describe() if hasattr(self.llm, "describe")
                                               else type(self.llm).__name__, **self._llm_counts())],
-                         ["sim_time", "backend", "llm_calls", "llm_errors", "llm_memo_hits", "llm_failed", "llm_retries"])
+                         ["sim_time", "backend", "llm_calls", "llm_errors", "llm_memo_hits", "llm_failed", "llm_retries",
+                          "llm_skipped"])
         return dict(plan=plan, signals=signals, log=log, hand=hand, desired=desired, idle=idle, arrivals=arrivals,
                     travel=travel, positions=positions, state=state, step_spend=step_spend, n_new=n_new,
                     horizon=horizon, end=end)

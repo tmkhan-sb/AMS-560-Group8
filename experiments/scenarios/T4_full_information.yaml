@@ -1,0 +1,16 @@
+# Table T4, perfect-information row: the forecaster is given the true event in advance (no key needed).
+study: T4_midtown
+evaluation: evaluation/midtown_share50
+layers:
+  - base_1500_2100
+  - demand/monday_2018-11-12
+  - fleet/fleet200_uniform
+  - policy_configs/forecaster/xgboost_event_share50_oracle
+  - policy_configs/event_verification_controller/decision_aware
+  - events/midtown_1800_share50
+  - stream/midtown_accept
+vary:
+  repositioning:
+    - policy_configs/repositioning/surge_reservation_5
+name: "{stream}_{repositioning}_{forecaster}"
+execution: execution/sequential

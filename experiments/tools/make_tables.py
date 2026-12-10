@@ -1,0 +1,203 @@
+"""Print the report's results tables from the finished runs in results/.
+
+    python experiments/tools/make_tables.py                 # every table
+    python experiments/tools/make_tables.py T4 T5           # these tables only
+    python experiments/tools/make_tables.py T4 T5 --check   # also compare every value with the report's
+    python experiments/tools/make_tables.py T5 --csv results/tables --latex results/tables
+
+Each table reads the runs of one study (results/<study>/<run>/) with compare.py's metrics:
+  T4  results/T4_midtown        scenarios T4_midtown.yaml, T4_full_information.yaml, T4_repositioner_ablation.yaml
+  T5  results/T5_database_day   scenario T5_database_day.yaml
+A run that has not finished leaves its row empty, and the command that makes it is printed under the table.
+Below each table that has Gemini runs, a second block shows each Gemini run's calls, retries, errors and
+failed posts (posts whose Gemini call failed); failed posts should be 0.
+
+--check compares each printed value with REPORT (the values printed in the report). Rows from runs without
+Gemini must match exactly. Rows from Gemini runs are marked "~" when they differ: Gemini at temperature 0 is
+close to, but not exactly, deterministic, so a rerun can move a few riders. Exit status 1 if a row without
+Gemini differs.
+"""
+import argparse
+import sys
+from pathlib import Path
+
+import pandas as pd
+
+from compare import ROOT, study_table
+
+# ------------------------------------------------------------------ tables (rows in report order)
+# Each row: (label, study, run, scenario file that makes the run)
+T4_ROWS = [
+    ("No event information", "T4_midtown", "accept_reservation5_share50", "T4_midtown.yaml"),
+    ("Controller reading posts", "T4_midtown", "accept_informed5_share50", "T4_midtown.yaml"),
+    ("Perfect information (true event in advance)", "T4_midtown", "accept_reservation5_oracle50",
+     "T4_full_information.yaml"),
+    ("Controller, plus fake event campaign", "T4_midtown", "adversarial_informed5_share50", "T4_midtown.yaml"),
+]
+T4_ABLATION_ROWS = [
+    ("Greedy every 15 min, no event information", "T4_midtown", "accept_greedy_share50",
+     "T4_repositioner_ablation.yaml"),
+    ("Greedy every 15 min, controller", "T4_midtown", "accept_informedgreedy15_share50",
+     "T4_repositioner_ablation.yaml"),
+    ("Surge Reservation every 15 min, no event information", "T4_midtown", "accept_reservation15_share50",
+     "T4_repositioner_ablation.yaml"),
+    ("Surge Reservation every 15 min, controller", "T4_midtown", "accept_informed15_share50",
+     "T4_repositioner_ablation.yaml"),
+]
+T5_ROWS = [
+    ("No event information", "T5_database_day", "noise_gemini_reservation5_seed0", "T5_database_day.yaml"),
+    ("Controller, noisy posts", "T5_database_day", "noise_gemini_informed5_seed0", "T5_database_day.yaml"),
+    ("Controller, misinformation", "T5_database_day", "adversarial_gemini_informed5_seed0", "T5_database_day.yaml"),
+]
+
+# The values printed in the report, per run, in column order. Update them when the report changes.
+REPORT = {
+    "accept_reservation5_share50": ("27.2", "104 / 383", "91.5"),
+    "accept_informed5_share50": ("54.0", "207 / 383", "84.8"),
+    "accept_reservation5_oracle50": ("54.3", "208 / 383", "85.1"),
+    "adversarial_informed5_share50": ("51.7", "198 / 383", "84.9"),
+    "accept_greedy_share50": ("22.5", None, None),
+    "accept_informedgreedy15_share50": ("22.5", None, None),
+    "accept_reservation15_share50": ("21.1", None, None),
+    "accept_informed15_share50": ("54.6", None, None),
+    "noise_gemini_reservation5_seed0": ("37.1", "83.8", "5.85", "1,404", "–"),
+    "noise_gemini_informed5_seed0": ("54.6", "81.0", "4.28", "908", "1 ($6.25)"),
+    "adversarial_gemini_informed5_seed0": ("46.0", "76.5", "5.68", "1,119", "5 ($31.25)"),
+}
+
+
+# ------------------------------------------------------------------ cells
+def _pct(x):
+    return "" if pd.isna(x) else f"{x:.1f}"
+
+
+def _t4_cells(m):
+    n = int(m["event_riders"])
+    served = int(round(n * m["event_riders_served_%"] / 100))
+    return (_pct(m["event_riders_served_%"]), f"{served} / {n}", _pct(m["other_riders_served_%"]))
+
+
+def _t5_cells(m):
+    checks = m.get("verifications", float("nan"))
+    if pd.isna(checks) or (not checks and m["baseline"]):
+        checks_cell = "–"
+    else:
+        checks_cell = f"{int(checks)} (${m['verification_spend_$']:,.2f})"
+    return (_pct(m["event_riders_served_%"]), _pct(m["served_%"]), f"{m['event_zone_wait_s'] / 60:.2f}",
+            f"{m['empty_reposition_km']:,.0f}", checks_cell)
+
+
+TABLES = {
+    "T4": [dict(title="Table T4. One 15,000-person event at Midtown Center ending 18:00; event riders over the "
+                      "following hour; 15:00-21:00; Surge Reservation every 5 minutes.",
+                columns=["Event riders served (%)", "Event riders served (count)", "Other riders served (%)"],
+                rows=T4_ROWS, cells=_t4_cells, name="T4"),
+           dict(title="T4 ablation. Repositioner (accept stream): the same event, with and without the controller.",
+                columns=["Event riders served (%)", "Event riders served (count)", "Other riders served (%)"],
+                rows=T4_ABLATION_ROWS, cells=_t4_cells, name="T4_ablation")],
+    "T5": [dict(title="Table T5. Four database events on one day; full day scored from 08:00; Surge Reservation "
+                      "every 5 minutes.",
+                columns=["Event riders served (%)", "All riders served (%)", "Event-zone wait (min)",
+                         "Empty repositioning (km)", "Checks (cost)"],
+                rows=T5_ROWS, cells=_t5_cells, name="T5")],
+}
+
+
+# ------------------------------------------------------------------ output
+def _layout(header, body):
+    widths = [max(len(str(r[i])) for r in [header] + body) for i in range(len(header))]
+    line = lambda r: "  ".join(str(c).ljust(w) if i == 0 else str(c).rjust(w) for i, (c, w) in enumerate(zip(r, widths)))
+    return "\n".join([line(header), "  ".join("-" * w for w in widths)] + [line(r) for r in body])
+
+
+def _latex(header, body):
+    esc = lambda t: str(t).replace("\\", "\\textbackslash{}").replace("%", "\\%").replace("$", "\\$").replace(
+        "&", "\\&").replace("_", "\\_").replace("–", "--")
+    out = ["\\begin{tabular}{l" + "r" * (len(header) - 1) + "}", "\\toprule",
+           " & ".join(esc(h) for h in header) + " \\\\", "\\midrule"]
+    out += [" & ".join(esc(c) for c in r) + " \\\\" for r in body]
+    return "\n".join(out + ["\\bottomrule", "\\end{tabular}", ""])
+
+
+def _gemini_block(runs):
+    """How each Gemini run read its posts (4-0_event_llm.csv)."""
+    header = ["Gemini run", "Calls", "Retries", "Errors", "Failed posts"]
+    body, bad = [], []
+    for label, m in runs:
+        val = lambda k: "" if pd.isna(m.get(k, float("nan"))) else str(int(m[k]))
+        body.append([label, val("llm_calls"), val("llm_retries"), val("llm_errors"), val("llm_failed")])
+        if m.get("llm_failed", 0) > 0:
+            bad.append(label)
+    text = _layout(header, body)
+    if bad:
+        text += "\nGemini failed on some posts in: " + "; ".join(bad) + ". Rerun them with a working key and quota."
+    return text
+
+
+def make_table(spec, studies, check):
+    header = ["Setup"] + spec["columns"]
+    body, missing, notes, gemini, failed_check = [], [], [], [], False
+    for label, study, run, scenario in spec["rows"]:
+        table = studies.get(study)
+        if table is None or run not in table.index:
+            body.append([label] + [""] * len(spec["columns"]))
+            missing.append(f"  {run}: python experiments/run.py experiments/scenarios/{scenario}")
+            continue
+        m = table.loc[run]
+        cells = list(spec["cells"](m))
+        uses_gemini = not pd.isna(m.get("llm_calls", float("nan")))
+        if uses_gemini:
+            gemini.append((label, m))
+        if check and run in REPORT:
+            for i, (got, want) in enumerate(zip(cells, REPORT[run])):
+                if want is None or got == want:
+                    continue
+                cells[i] = f"{got} ~" if uses_gemini else f"{got} !"
+                notes.append(f"  {label}: {spec['columns'][i]} is {got}, the report has {want}"
+                             + (" (Gemini run)" if uses_gemini else ""))
+                failed_check |= not uses_gemini
+        body.append([label] + cells)
+    text = [spec["title"], "", _layout(header, body)]
+    if gemini:
+        text += ["", _gemini_block(gemini)]
+    if missing:
+        text += ["", "Not finished yet (make with):"] + missing
+    if check:
+        text += ["", "Check against the report: " + ("every value matches." if not notes else "differences:")] + notes
+    return "\n".join(text), header, body, failed_check
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("tables", nargs="*", default=list(TABLES), help=f"tables to print (default: {' '.join(TABLES)})")
+    ap.add_argument("--check", action="store_true", help="compare every value with the report's")
+    ap.add_argument("--csv", metavar="DIR", help="also write each table as DIR/<table>.csv")
+    ap.add_argument("--latex", metavar="DIR", help="also write each table as a LaTeX tabular, DIR/<table>.tex")
+    args = ap.parse_args()
+    unknown = [t for t in args.tables if t not in TABLES]
+    if unknown:
+        raise SystemExit(f"unknown table {unknown}; choose from {list(TABLES)}")
+
+    studies, failed = {}, False
+    for name in args.tables:
+        for spec in TABLES[name]:
+            for _, study, _, scenario in spec["rows"]:
+                if study not in studies:
+                    studies[study] = study_table(Path(scenario).stem)[1]
+            text, header, body, bad = make_table(spec, studies, args.check)
+            failed |= bad
+            print(text, end="\n\n")
+            for folder, ext, write in ((args.csv, "csv", lambda h, b: pd.DataFrame(b, columns=h).to_csv(index=False)),
+                                       (args.latex, "tex", _latex)):
+                if folder:
+                    out = Path(folder) if Path(folder).is_absolute() else ROOT / folder
+                    out.mkdir(parents=True, exist_ok=True)
+                    (out / f"{spec['name']}.{ext}").write_text(write(header, [[str(c).rstrip(" ~!") for c in r]
+                                                                              for r in body]))
+    if args.csv or args.latex:
+        print("wrote", ", ".join(sorted({f for f in (args.csv, args.latex) if f})))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -474,9 +474,9 @@ def _print_llm_diagnostics(bridge: LiveEventSimulationBridge, run_name: str) -> 
     if attempted == 0:
         print("Diagnosis           : 0 calls triggered (check LLM usage scales or input window).")
     elif failed > 0 and ok == 0:
-        print("Diagnosis           : All LLM calls failed; components fell back to deterministic/regex behavior.")
+        print("Diagnosis           : All LLM calls failed; components fell back to the built-in parser.")
     elif failed > 0:
-        print("Diagnosis           : Partial LLM failures occurred; failed calls fell back to regex/templates.")
+        print("Diagnosis           : Partial LLM failures occurred; failed calls fell back to the built-in parser or templates.")
     else:
         print("Diagnosis           : Healthy — LLM actively served all attempted calls.")
     print("==============================\n", flush=True)

@@ -1,0 +1,20 @@
+# Table T4 ablation: greedy and Surge Reservation every 15 minutes, without and with the controller.
+study: T4_midtown
+evaluation: evaluation/midtown_share50
+layers:
+  - base_1500_2100
+  - demand/monday_2018-11-12
+  - fleet/fleet200_uniform
+  - policy_configs/forecaster/xgboost_event_share50
+  - policy_configs/event_verification_controller/decision_aware
+  - events/midtown_1800_share50
+  - event_processing/llm_gemini
+  - stream/midtown_accept
+vary:
+  repositioning:
+    - policy_configs/repositioning/greedy_15                  # no event information
+    - policy_configs/repositioning/event_informed_greedy_15   # with the controller
+    - policy_configs/repositioning/surge_reservation_15       # no event information
+    - policy_configs/repositioning/event_informed_surge_15    # with the controller
+name: "{stream}_{repositioning}_{forecaster}"
+execution: execution/sequential

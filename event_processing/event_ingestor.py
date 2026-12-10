@@ -2179,6 +2179,7 @@ class EventIngestor:
             if isinstance(self.extract, HybridExtractor):
                 if fast_skip and det_claim is not None:
                     c = det_claim
+                    self._inc_stat("llm_skipped", 1)   # the LLM never read this report (fast path)
                 elif isinstance(res_dict, dict):
                     extract_payload = res_dict.get("_extract", res_dict)
                     c = self.extract(r, precomputed_out=extract_payload)

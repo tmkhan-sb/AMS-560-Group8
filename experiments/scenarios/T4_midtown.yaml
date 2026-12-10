@@ -1,0 +1,20 @@
+# Table T4: one event at Midtown Center, 15:00-21:00. The controller runs need GEMINI_API_KEY (see README).
+study: T4_midtown
+evaluation: evaluation/midtown_share50
+layers:
+  - base_1500_2100
+  - demand/monday_2018-11-12
+  - fleet/fleet200_uniform
+  - policy_configs/forecaster/xgboost_event_share50
+  - policy_configs/event_verification_controller/decision_aware
+  - events/midtown_1800_share50
+  - event_processing/llm_gemini
+vary:
+  repositioning:
+    - policy_configs/repositioning/surge_reservation_5        # no event information
+    - policy_configs/repositioning/event_informed_surge_5     # the full system
+  stream:
+    - stream/midtown_accept           # the real event, reported without planted errors
+    - stream/midtown_adversarial      # the same, plus a coordinated fake event at Madison Square Garden
+name: "{stream}_{repositioning}_{forecaster}"
+execution: execution/sequential

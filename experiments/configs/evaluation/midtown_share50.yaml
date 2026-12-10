@@ -1,4 +1,4 @@
-# Evaluation settings for experiments/tools/compare.py on the midtown event test (scenarios event_share50_*).
+# Evaluation settings for experiments/tools/compare.py on the Midtown event test (Table T4: scenarios T4_*).
 # Read by the comparison script only; never passed to FleetPy.
 _meta:
   tag: midtown

@@ -10,7 +10,7 @@ Backends (all expose the same three methods):
                        kind="vllm"    -> vLLM, or any other server that speaks the OpenAI-compatible format (/v1/chat/completions)
                      Needs only the standard library; works on Python 3.8.
   ClaudeBackend      Anthropic API (needs `pip install anthropic`, Python 3.10+, an API key)
-  DryRunBackend      no model at all: regex extraction + trivial paraphrases, for testing the pipeline
+  DryRunBackend      no model at all: the built-in parser + trivial paraphrases, for testing the pipeline
 
 Choose with make_backend("ollama" | "vllm" | "claude" | "dryrun", model=..., endpoint=...).
 Every call is deterministic (temperature 0) and the extraction output is constrained to a JSON schema.
@@ -409,7 +409,7 @@ class DryRunBackend:
         return [f"update: {template}", f"{template} (via {source_type})", f"fyi - {template}"][:_safe_int(n, 20)]
 
     def describe(self) -> str:
-        return "dryrun (regex, no model)"
+        return "dryrun (built-in parser, no model)"
 
 
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai"
