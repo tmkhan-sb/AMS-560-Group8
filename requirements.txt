@@ -1,13 +1,6 @@
-# Python packages for AMS-560-Group8 (versions match the X2 reproduction run). Python 3.10.
-# macOS without conda: xgboost also needs the OpenMP runtime -> brew install libomp
-numpy==2.2.6
-pandas==2.2.3
-scipy==1.15.2
-pyyaml==6.0.2
-tqdm==4.67.1
-pyproj==3.7.0
-psutil==7.2.2
-xgboost==3.2.0
-scikit-learn==1.7.2     # required by xgboost's XGBRegressor
-# event modules (EventAwareRepositioning) only:
-ftfy>=6.1.0
+xgboost>=2.0.0
+pandas>=2.0.0
+numpy>=1.24.0
+duckdb>=0.10.0
+geopandas>=0.14.0
+predicthq>=2.0.0
