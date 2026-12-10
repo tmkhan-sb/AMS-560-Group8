@@ -6,6 +6,7 @@ A minimal FleetPy setup for the event-aware repositioning experiments.
 AMS-560-Group8/                           # FleetPy (TUM-VT c813728, pruned; see UPSTREAM.md) plus our experiment code
 ├── src/                         # FleetPy simulator; our modules sit in src/fleetctrl/{forecast,repositioning}/
 ├── data/                        # all inputs, flat: networks/ demand/ zones/ vehicles/ fare/ models/ events/ initial_states/
+├── Demand_Predictor/            # demand model: training data, data pipeline, training script
 ├── experiments/
 │   ├── configs/                 # small layer files, one home per parameter
 │   │   ├── base.yaml            # simulator, network, fixed traffic factor, service rules
@@ -35,7 +36,31 @@ python experiments/run.py experiments/scenarios/surge_x2.yaml             # run 
 ```
 
 `keep_old: true` (in `configs/execution/sequential.yaml`) skips any run that already has a `final_state.csv` in its results folder.
+## Demand model (XGBoost)
 
+The forecaster loads the trained models from `data/models/xgboost/`. They were produced by the code in
+`Demand_Predictor/` (originally in chanelfraikin/AMS-560-Project, commit 5c427e8):
+
+| File | What it does |
+|---|---|
+| `training_data.csv` | 118,813 zone-hours of NYC yellow-taxi pickups, 27 Aug - 30 Sep 2026, 262 TLC zones, with PredictHQ events (1,522 event-hours) |
+| `data_pipeline.py` | Builds `training_data.csv`: hourly pickups per zone from the TLC trip records, joined with PredictHQ events (attendance >= 300) |
+| `fit_event_uplift.py` | Trains the three XGBoost quantile models (0.1 / 0.5 / 0.9) on quiet zone-hours and fits the additive event-uplift table; writes the models, `metadata.json` and `event_uplift.json` (with the hold-out errors) to `data/models/xgboost/` |
+| `demand_predictor.py` | Standalone version of the model class, for quick predictions |
+
+Retrain the models from the committed data:
+
+```bash
+python Demand_Predictor/fit_event_uplift.py
+```
+
+Rebuilding the training data from scratch needs `pip install duckdb geopandas predicthq` and a PredictHQ
+access token (PredictHQ is a licensed data source). The TLC trip files are public and are downloaded automatically:
+
+```bash
+export PREDICTHQ_TOKEN=...
+python Demand_Predictor/data_pipeline.py
+```
 ## Building a config
 
 A scenario lists layers. `compose.py` merges them in order, and refuses a key that two layers both set,
