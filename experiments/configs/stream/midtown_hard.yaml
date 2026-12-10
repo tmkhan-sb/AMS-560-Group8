@@ -1,5 +1,0 @@
-# Policy comparison: the real midtown event with noise and misinformation in its reports (wrong location,
-# inflated crowd size, contradictory end times) plus the fake Madison Square Garden campaign.
-_meta: {tag: hard}
-op_event_source: scenario
-op_event_scenario_path: ${root}/experiments/streams/midtown_1800_hard.json
