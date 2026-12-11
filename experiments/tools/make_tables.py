@@ -6,7 +6,8 @@
     python experiments/tools/make_tables.py T5 --csv results/tables --latex results/tables
 
 Each table reads the runs of one study (results/<study>/<run>/) with compare.py's metrics:
-  T2  results/T2               scenarios T2_baseline.yaml and T2.yaml
+  T1  results/T1               scenario T1.yaml
+  T2  results/T2              scenarios T2_baseline.yaml and T2.yaml
   T3  results/T3               scenario T3.yaml
   T4  results/T4        scenarios T4_midtown.yaml, T4_full_information.yaml, T4_repositioner_ablation.yaml
   T5  results/T5   scenario T5_database_day.yaml
@@ -29,6 +30,13 @@ from compare import ROOT, study_table
 
 # ------------------------------------------------------------------ tables (rows in report order)
 # Each row: (label, study, run, scenario file that makes the run)
+T1_ROWS = [
+    ("20 taxis", "T1", "T1_20", "T1.yaml"),
+    ("200 taxis", "T1", "T1_200", "T1.yaml"),
+    ("500 taxis", "T1", "T1_500", "T1.yaml"),
+    ("1,000 taxis", "T1", "T1_1000", "T1.yaml"),
+]
+
 T2_ROWS = [
     ("No repositioning", "T2", "T2_none", "T2_baseline.yaml"),
     ("Greedy, noisy oracle", "T2", "T2_greedy_gaussian", "T2.yaml"),
@@ -69,6 +77,11 @@ T5_ROWS = [
 
 # The values printed in the report, per run, in column order. Update them when the report changes.
 REPORT = {
+    "T1_20": ("3.8", "7.02", "4.49"),
+    "T1_200": ("30.1", "6.92", "3.59"),
+    "T1_500": ("65.5", "6.25", "3.12"),
+    "T1_1000": ("87.4", "4.61", "2.08"),
+
     "T3_midtown_greedy": ('4.0', '93.3', '97.5', '79.5', '91.5', '3.55'),
     "T3_midtown_reservation5": ('77.0', '89.9', '60.0', '83.9', '89.6', '3.64'),
     "T3_midtown_reservation15": ('76.5', '87.6', '59.1', '83.3', '87.3', '3.99'),
@@ -96,6 +109,10 @@ REPORT = {
 # ------------------------------------------------------------------ cells
 def _pct(x):
     return "" if pd.isna(x) else f"{x:.1f}"
+
+
+def _t1_cells(m):
+    return (_pct(m["served_%"]), f"{m['wait_s'] / 60:.2f}", f"{m['trips_per_vehicle_hour']:.2f}")
 
 
 def _t2_cells(m):
@@ -126,6 +143,9 @@ def _t5_cells(m):
 
 
 TABLES = {
+    "T1": [dict(title="Table T1. Fleet size without repositioning. Full day, scored 08:00-24:00.",
+                columns=["All riders served (%)", "Mean wait (min)", "Trips per vehicle-hour"],
+                rows=T1_ROWS, cells=_t1_cells, name="T1")],
     "T2": [dict(title="Table T2. Forecaster under greedy repositioning: 10% Monday sample, 400 taxis; "
                       "full day, scored 08:00-24:00. Waits are among served riders; repositioning "
                       "trips count whole-day dispatch instructions, including interrupted moves.",

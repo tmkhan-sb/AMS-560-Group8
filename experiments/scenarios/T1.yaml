@@ -13,3 +13,4 @@ vary:
     - fleet/fleet1000_uniform
 name: "T1_{size}"
 execution: execution/parallel4
+evaluation: evaluation/T1

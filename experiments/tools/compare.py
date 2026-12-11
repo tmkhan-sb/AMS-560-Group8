@@ -139,7 +139,8 @@ def study_table(scenario_name):
     ev["background_windows"] = {label: [_clock(t) for t in window]
                                 for label, window in meta.get("background_windows", {}).items()}
     # informed repositioning tag -> tag of its no-information baseline
-    pairs = meta["baseline"] if isinstance(meta["baseline"], dict) else {"event_informed_surge_5": meta["baseline"]}
+    baseline = meta.get("baseline", {})    # none (T1): no run is compared with a baseline
+    pairs = baseline if isinstance(baseline, dict) else {"event_informed_surge_5": baseline}
     tag = lambda layer: _layer("policy_configs/repositioning/" + layer)["_meta"]["tag"]
     base_tags = {tag(informed): tag(base) for informed, base in pairs.items()}
     node_to_tlc = node_tlc()
