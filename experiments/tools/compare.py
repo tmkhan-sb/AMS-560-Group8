@@ -1,7 +1,7 @@
 """Compare each run of a study against its no-information baseline.
 
-    python experiments/tools/compare.py T4_midtown  # Table T4 (all T4_* scenarios write to results/T4)
-    python experiments/tools/compare.py T5_database_day  # Table T5
+    python experiments/tools/compare.py T4_midtown        # Table T4 (all T4_* scenarios write to results/T4)
+    python experiments/tools/compare.py T5_database_day   # Table T5
     python experiments/tools/compare.py T5_database_day --out results/T5/comparison.csv
 
 Reads the scenario's evaluation layer (scenario key `evaluation:`, e.g. evaluation/database_day: warm-up end,
@@ -46,18 +46,39 @@ def node_tlc():
 
 def run_metrics(folder, params, ev, node_to_tlc):
     users = pd.read_csv(folder / "1_user-stats.csv")
-    users = users[users["rq_time"] >= ev["warmup_end"]]
+    day = users[users["rq_time"].ge(params["start_time"]) & users["rq_time"].lt(params["end_time"])]
+    whole_day_wait = (day["pickup_time"] - day["rq_time"]).dropna().mean()
+    users = users[(users["rq_time"] >= ev["warmup_end"]) &
+                  (users["rq_time"] < ev.get("scoring_end", params["end_time"]))]
     served = users["pickup_time"].notna()
     wait = users["pickup_time"] - users["rq_time"]
-    out = {"requests": len(users), "served_%": 100 * served.mean(), "wait_s": wait[served].mean()}
+    out = {"whole_day_wait_s": whole_day_wait, "requests": len(users), "served_%": 100 * served.mean(), "wait_s": wait[served].mean()}
+    fleet = sum(params["op_fleet_composition"].values())
+    scoring_end = min(ev.get("scoring_end", params["end_time"]), params["end_time"])
+    hours = (scoring_end - max(ev["warmup_end"], params["start_time"])) / 3600
+    moves = folder / "4-0_greedy_moves.csv"
+    out.update({"served": int(served.sum()),
+                "wait_over_5min_%": 100 * (wait[served] > 300).mean(),
+                "trips_per_vehicle_hour": int(served.sum()) / (fleet * hours),
+                "repositioning_trips": len(pd.read_csv(moves)) if moves.is_file() else 0})
+
 
     riders_file = ROOT / "data" / "demand" / str(params["rq_file"]).replace(".csv", "_riders.csv")
+    # Hybrid forecasts already identify the exact injected event request file.
+    if not riders_file.is_file() and params.get("op_forecast_event_requests_path"):
+        riders_file = Path(params["op_forecast_event_requests_path"])
+        if not riders_file.is_file():  # composed config saved on another machine
+            riders_file = ROOT / "data" / "events" / riders_file.parent.name / riders_file.name
     if riders_file.is_file():
         is_event = users["request_id"].isin(set(pd.read_csv(riders_file)["request_id"]))
         out.update({"event_riders": int(is_event.sum()),
                     "event_riders_served_%": 100 * served[is_event].mean() if is_event.any() else float("nan"),
                     "event_riders_wait_s": wait[served & is_event].mean(),
                     "other_riders_served_%": 100 * served[~is_event].mean()})
+        for label, (a, b) in ev.get("background_windows", {}).items():
+            cohort = ~is_event & users["rq_time"].ge(a) & users["rq_time"].lt(b)
+            out[f"other_riders_{label}_served_%"] = 100 * served[cohort].mean()
+
 
     start_node = users["start"].astype(str).str.split(";").str[0].astype(int)
     in_zone = start_node.map(node_to_tlc).isin(ev["event_zones"])
@@ -113,6 +134,10 @@ def study_table(scenario_name):
     meta = _layer(scenario["evaluation"])["_meta"]
     ev = {"warmup_end": _clock(meta["warmup_end"]), "window": [_clock(t) for t in meta["event_window"]],
           "event_zones": [int(z) for z in meta["event_zones"]]}
+    if "scoring_end" in meta:
+        ev["scoring_end"] = _clock(meta["scoring_end"])
+    ev["background_windows"] = {label: [_clock(t) for t in window]
+                                for label, window in meta.get("background_windows", {}).items()}
     # informed repositioning tag -> tag of its no-information baseline
     pairs = meta["baseline"] if isinstance(meta["baseline"], dict) else {"event_informed_surge_5": meta["baseline"]}
     tag = lambda layer: _layer("policy_configs/repositioning/" + layer)["_meta"]["tag"]

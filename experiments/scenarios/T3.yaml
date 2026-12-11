@@ -1,0 +1,18 @@
+# Table T3: known surge, hybrid XGBoost x2 background + Gaussian event forecast.
+study: T3
+evaluation: evaluation/T3
+layers:
+  - base
+  - demand/monday_2018-11-12
+  - fleet/fleet200_uniform
+  - policy_configs/forecaster/xgboost_gaussian_event_x2
+vary:
+  repositioning:
+    - policy_configs/repositioning/greedy_15
+    - policy_configs/repositioning/surge_reservation_5
+    - policy_configs/repositioning/surge_reservation_15
+  events:
+    - events/midtown_1800_200
+    - events/flatiron_1800_200
+name: "T3_{events}_{repositioning}"
+execution: execution/parallel4

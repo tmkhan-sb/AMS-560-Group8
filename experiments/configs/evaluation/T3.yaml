@@ -1,0 +1,12 @@
+# Request-cohort scoring, matching Surge Lab; never passed to FleetPy.
+_meta:
+  warmup_end: "08:00"
+  scoring_end: "24:00"
+  event_window: ["18:00", "18:20"]
+  event_zones: [161, 90]  # Midtown Center and Flatiron (TLC IDs)
+  baseline:
+    surge_reservation_5: greedy_15
+    surge_reservation_15: greedy_15
+  background_windows:
+    "17_18": ["17:00", "18:00"]
+    "18_19": ["18:00", "19:00"]

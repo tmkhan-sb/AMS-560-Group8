@@ -6,6 +6,8 @@
     python experiments/tools/make_tables.py T5 --csv results/tables --latex results/tables
 
 Each table reads the runs of one study (results/<study>/<run>/) with compare.py's metrics:
+  T2  results/T2               scenarios T2_baseline.yaml and T2.yaml
+  T3  results/T3               scenario T3.yaml
   T4  results/T4        scenarios T4_midtown.yaml, T4_full_information.yaml, T4_repositioner_ablation.yaml
   T5  results/T5   scenario T5_database_day.yaml
 A run that has not finished leaves its row empty, and the command that makes it is printed under the table.
@@ -27,6 +29,21 @@ from compare import ROOT, study_table
 
 # ------------------------------------------------------------------ tables (rows in report order)
 # Each row: (label, study, run, scenario file that makes the run)
+T2_ROWS = [
+    ("No repositioning", "T2", "T2_none", "T2_baseline.yaml"),
+    ("Greedy, noisy oracle", "T2", "T2_greedy_gaussian", "T2.yaml"),
+    ("Greedy, XGBoost", "T2", "T2_greedy_xgb", "T2.yaml"),
+]
+
+T3_ROWS = [
+    ('Greedy, 15 min / Midtown', "T3", "T3_midtown_greedy", "T3.yaml"),
+    ('Surge Res., 5 min / Midtown', "T3", "T3_midtown_reservation5", "T3.yaml"),
+    ('Surge Res., 15 min / Midtown', "T3", "T3_midtown_reservation15", "T3.yaml"),
+    ('Greedy, 15 min / Flatiron', "T3", "T3_flatiron_greedy", "T3.yaml"),
+    ('Surge Res., 5 min / Flatiron', "T3", "T3_flatiron_reservation5", "T3.yaml"),
+    ('Surge Res., 15 min / Flatiron', "T3", "T3_flatiron_reservation15", "T3.yaml"),
+]
+
 T4_ROWS = [
     ("No event information", "T4", "accept_reservation5_share50", "T4_midtown.yaml"),
     ("Controller reading posts", "T4", "accept_informed5_share50", "T4_midtown.yaml"),
@@ -52,6 +69,16 @@ T5_ROWS = [
 
 # The values printed in the report, per run, in column order. Update them when the report changes.
 REPORT = {
+    "T3_midtown_greedy": ('4.0', '93.3', '97.5', '79.5', '91.5', '3.55'),
+    "T3_midtown_reservation5": ('77.0', '89.9', '60.0', '83.9', '89.6', '3.64'),
+    "T3_midtown_reservation15": ('76.5', '87.6', '59.1', '83.3', '87.3', '3.99'),
+    "T3_flatiron_greedy": ('9.0', '93.3', '97.5', '80.4', '91.5', '3.56'),
+    "T3_flatiron_reservation5": ('85.0', '88.7', '56.8', '74.3', '88.6', '3.64'),
+    "T3_flatiron_reservation15": ('85.0', '86.6', '56.3', '74.0', '86.6', '3.99'),
+
+    "T2_none": ("84.7", "4.82", "52.5", "0"),
+    "T2_greedy_gaussian": ("95.9", "3.43", "28.3", "2,677"),
+    "T2_greedy_xgb": ("98.7", "2.67", "17.0", "3,698"),
     "accept_reservation5_share50": ("27.2", "104 / 383", "91.5"),
     "accept_informed5_share50": ("54.0", "207 / 383", "84.8"),
     "accept_reservation5_oracle50": ("54.3", "208 / 383", "85.1"),
@@ -71,6 +98,17 @@ def _pct(x):
     return "" if pd.isna(x) else f"{x:.1f}"
 
 
+def _t2_cells(m):
+    return (_pct(m["served_%"]), f"{m['wait_s'] / 60:.2f}", _pct(m["wait_over_5min_%"]),
+            f"{int(m['repositioning_trips']):,}")
+
+
+def _t3_cells(m):
+    return tuple(_pct(m[k]) for k in ("event_riders_served_%", "other_riders_served_%",
+                                     "other_riders_17_18_served_%", "other_riders_18_19_served_%",
+                                     "served_%")) + (f"{m['whole_day_wait_s'] / 60:.2f}",)
+
+
 def _t4_cells(m):
     n = int(m["event_riders"])
     served = int(round(n * m["event_riders_served_%"] / 100))
@@ -88,6 +126,16 @@ def _t5_cells(m):
 
 
 TABLES = {
+    "T2": [dict(title="Table T2. Forecaster under greedy repositioning: 10% Monday sample, 400 taxis; "
+                      "full day, scored 08:00-24:00. Waits are among served riders; repositioning "
+                      "trips count whole-day dispatch instructions, including interrupted moves.",
+                columns=["All riders served (%)", "Mean wait (min)", "Waiting over 5 min (%)",
+                         "Repositioning trips"], rows=T2_ROWS, cells=_t2_cells, name="T2")],
+    "T3": [dict(title="Table T3. Known event surge: hybrid x2 forecast, 200 event riders at 18:00-18:20; "
+                      "200 taxis, 5% Monday sample. Service scored 08:00-24:00; mean wait among served riders 00:00-24:00.",
+                columns=["Event riders served (%)", "Other riders served (%)", "Other riders 17-18 (%)",
+                         "Other riders 18-19 (%)", "All riders served (%)", "Mean wait (min)"],
+                rows=T3_ROWS, cells=_t3_cells, name="T3")],
     "T4": [dict(title="Table T4. One 15,000-person event at Midtown Center ending 18:00; event riders over the "
                       "following hour; 15:00-21:00; Surge Reservation every 5 minutes.",
                 columns=["Event riders served (%)", "Event riders served (count)", "Other riders served (%)"],
