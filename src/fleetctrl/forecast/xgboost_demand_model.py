@@ -1,11 +1,11 @@
 """Pure model interface: event-aware XGBoost quantile model of hourly pickups.
 
-Ported from Demand_Predictor/demand_predictor.py. Three quantile regressors
+Ported from demand_predictor/demand_predictor.py. Three quantile regressors
 (0.10, 0.50, 0.90) predict pickups per TLC zone per clock hour from calendar
 features and scheduled event attendance. Training data comes from
-Demand_Predictor/data_pipeline.py (training_data.csv).
+demand_predictor/data_pipeline.py (training_data.csv).
 
-With event_uplift.json in the model directory (Demand_Predictor/fit_event_uplift.py),
+With event_uplift.json in the model directory (demand_predictor/fit_event_uplift.py),
 prediction is the normal-day model plus extra trips per hour that depend on the
 event's attendance and the hours since its start hour, at the event's zone only.
 

@@ -314,7 +314,7 @@ class FleetSimulationBase:
                                             self.scenario_parameters.get(G_PA_RQ_TYP3, {}),
                                             simulation_time_step=self.time_step)
         else:
-            # SlaveDemand (external MobiTopp/MATSim demand) was removed from this FleetPy copy (see UPSTREAM.md).
+            # SlaveDemand (external MobiTopp/MATSim demand) was removed from this FleetPy copy.
             raise NotImplementedError(f"{self.scenario_parameters[G_SIM_ENV]} needs SlaveDemand, which was removed")
 
     def _load_charging_modules(self):
@@ -469,7 +469,7 @@ class FleetSimulationBase:
     def _load_broker_module(self):
         """ Loads the broker """
 
-        # PT brokers were removed from this FleetPy copy (see UPSTREAM.md); BrokerBasic is the only broker.
+        # PT brokers were removed from this FleetPy copy; BrokerBasic is the only broker.
         broker_type: str = self.scenario_parameters.get(G_BROKER_TYPE, None)
         if broker_type is not None:
             raise ValueError(f"Unknown broker type: {broker_type}! Only the default BrokerBasic is available")

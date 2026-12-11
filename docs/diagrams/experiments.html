@@ -232,7 +232,7 @@ const F=[["data/networks/nn_fastest_tt.npz","37 MB","Node-to-node fastest travel
 ["data/events/midtown_share50/true_event.csv","1 row","Midtown event, 15,000 people, start 16:00","forecaster (oracle): op_forecast_events_path"],
 ["…_db_day.csv (+ _riders.csv)","11,975 rows","Sample + 1,275 riders of 4 database events ending 12:00–14:15","events: rq_file; made by add_event_riders.py"],
 ["data/events/db_day/true_event.csv","4 rows","The 4 database events (zones 142, 161, 246, 186), for a full-information run","written by database_truth.py; no layer reads it yet"],
-["data/models/xgboost/","31 MB","Lower, median, upper demand models; event_uplift.json; metadata. Trained in Demand_Predictor/: fit_event_uplift.py writes event_uplift.json here directly; demand_predictor.py still saves the demand models to Demand_Predictor/saved_models/ by default (no longer in the repo), so copy those here by hand","forecaster: op_forecast_model_path"],
+["data/models/xgboost/","31 MB","Lower, median, upper demand models; event_uplift.json; metadata. Trained in demand_predictor/: fit_event_uplift.py writes event_uplift.json here directly; demand_predictor.py still saves the demand models to demand_predictor/saved_models/ by default (no longer in the repo), so copy those here by hand","forecaster: op_forecast_model_path"],
 ["data/vehicles/single_user_vehtype.csv","5 rows","One passenger seat; vehicle cost assumptions","fleet: op_fleet_composition"],
 ["data/initial_states/fleet200_uniform_zones_seed0/","200 vehicles","Start node of every vehicle, spread over the zones","fleet: initial_state_scenario"],
 ["data/fare/fare.csv","63 rows","Mean fare per taxi zone","event controller (unmet-demand cost)"],

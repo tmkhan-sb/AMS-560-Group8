@@ -1,4 +1,4 @@
-"""FleetPy adapter for the event-aware XGBoost demand model (Demand_Predictor).
+"""FleetPy adapter for the event-aware XGBoost demand model (demand_predictor).
 
 Departures: the model predicts pickups per TLC zone per clock hour. A query
 interval [t0, t1] is integrated hour by hour, so a forecast spanning an event's

@@ -217,7 +217,7 @@ class FleetControlBase(metaclass=ABCMeta):
         # TODO # init available charging operators
         self.op_charge_depot_infra = op_charge_depot_infra
         self.list_pub_charging_infra = list_pub_charging_infra
-        # Charging strategies were removed from this FleetPy copy (see UPSTREAM.md).
+        # Charging strategies were removed from this FleetPy copy.
         if operator_attributes.get(G_OP_CH_M) is not None:
             raise NotImplementedError(f"{G_OP_CH_M} is set, but charging strategies were removed from this FleetPy copy")
         self.charging_strategy = None
@@ -255,7 +255,7 @@ class FleetControlBase(metaclass=ABCMeta):
         self.time_fare = operator_attributes.get(G_OP_FARE_T, 0)
         self.min_fare = operator_attributes.get(G_OP_FARE_MIN, 0)
         # dynamic
-        # Dynamic pricing strategies were removed from this FleetPy copy (see UPSTREAM.md).
+        # Dynamic pricing strategies were removed from this FleetPy copy.
         if operator_attributes.get(G_OP_DYN_P_M):
             raise NotImplementedError(f"{G_OP_DYN_P_M} is set, but dynamic pricing was removed from this FleetPy copy")
         self.dyn_pricing = None
@@ -263,7 +263,7 @@ class FleetControlBase(metaclass=ABCMeta):
 
         # dynamic fleet sizing
         # --------------------
-        # Dynamic fleet sizing strategies were removed from this FleetPy copy (see UPSTREAM.md).
+        # Dynamic fleet sizing strategies were removed from this FleetPy copy.
         if operator_attributes.get(G_OP_DYN_FS_M):
             raise NotImplementedError(f"{G_OP_DYN_FS_M} is set, but dynamic fleet sizing was removed from this FleetPy copy")
         self.dyn_fleet_sizing = None
