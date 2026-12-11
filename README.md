@@ -1,11 +1,11 @@
 # AMS-560-Group8: Reliable LLM Event Interpretation for Dynamic Fleet Optimization
 
-Social posts about events (concerts, games, closures) are noisy: some are wrong, some are fake. This project
-tests whether an LLM can read such posts reliably enough to move taxis ahead of a crowd. Posts are generated
-from a list of true events, with planted errors and fake events mixed in. Gemini reads them, and a
-verification controller decides which events to believe, when a $6.25 check is worth paying for, and how
-strongly to commit to each event. The committed events feed an XGBoost demand forecast, and the Surge
-Reservation repositioner stages taxis on that forecast inside a FleetPy simulation of Manhattan.
+Taxi fleets could stage vehicles for crowd surges if they knew about events in advance, but
+event information arrives as noisy, sometimes adversarial text. We built a pipeline in the FleetPy
+simulator: an ingestor fuses posts into beliefs about each event’s location, end time and size; a
+decision-aware controller checks a fact only when a wrong decision, priced with a repositioning
+linear program, would cost more than the check; and a surge-reservation repositioner stages
+taxis on the resulting forecast.
 
 This README explains how the code runs and how to reproduce each results table (T1–T5) in the report.
 
