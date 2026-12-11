@@ -164,6 +164,20 @@ python experiments/run.py experiments/scenarios/T5_database_day.yaml           #
 python experiments/tools/make_tables.py T5 --check
 ```
 
+### T4 and T5 without a Gemini key
+
+These five runs need no key and reproduce the committed files exactly (delete each run's folder first):
+
+```bash
+python experiments/run.py experiments/scenarios/T4_midtown.yaml --only reservation5_share50          # accept_reservation5_share50
+python experiments/run.py experiments/scenarios/T4_full_information.yaml                             # accept_reservation5_oracle50
+python experiments/run.py experiments/scenarios/T4_repositioner_ablation.yaml --only greedy_share50  # accept_greedy_share50
+python experiments/run.py experiments/scenarios/T4_repositioner_ablation.yaml --only reservation15   # accept_reservation15_share50
+python experiments/run.py experiments/scenarios/T5_database_day.yaml --only noise_reservation        # noise_reservation5_seed0
+```
+
+The other six runs (`informed` in the name) use Gemini, so a rerun can move a few riders.
+
 ### Summary
 
 | Table | Scenario files | Results folder | Gemini runs |
