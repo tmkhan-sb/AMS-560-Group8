@@ -1,0 +1,15 @@
+# T1 fleet calibration (E1): fleet size with no repositioning and no forecaster.
+# Full day of the plain 20% Monday sample (draw 1) (no event riders); scored 08:00-24:00 afterwards.
+study: T1
+layers:
+  - base
+  - demand/monday_2018-11-12
+  - events/none_sample20
+vary:
+  fleet:
+    - fleet/fleet20_uniform
+    - fleet/fleet200_uniform
+    - fleet/fleet500_uniform
+    - fleet/fleet1000_uniform
+name: "T1_{size}"
+execution: execution/parallel4

@@ -1,7 +1,10 @@
 .DS_Store
 __pycache__/
 *.pyc
-results/
+
+# results: only the T* studies (T1, T2, ...) are committed
+results/*
+!results/T*/
 
 # demand files after 2018-11-15 stay local (kept to keep the repo small)
 data/demand/2018-11-16*

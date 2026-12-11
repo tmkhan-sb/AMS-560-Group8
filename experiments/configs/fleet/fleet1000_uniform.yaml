@@ -1,0 +1,6 @@
+# 1000 single-seat vehicles, placed uniformly over the 63 zones (seed 0; experiments/tools/make_uniform_fleet.py).
+extends: fleet200_uniform
+_meta: {tag: fleet1000, size: 1000}
+op_fleet_composition:
+  single_user_vehtype: 1000
+initial_state_scenario: ${data}/initial_states/fleet1000_uniform_zones_seed0

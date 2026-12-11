@@ -1,0 +1,64 @@
+node_index,zone_id,is_centroid,taxi_zone,zone_name,vehicles
+4348,0,1,4,Alphabet City,8
+2407,1,1,12,Battery Park,8
+99,2,1,13,Battery Park City,8
+352,3,1,24,Bloomingdale,8
+3971,4,1,41,Central Harlem,8
+3916,5,1,42,Central Harlem North,8
+1594,6,1,43,Central Park,8
+4148,7,1,45,Chinatown,8
+2577,8,1,48,Clinton East,8
+4263,9,1,50,Clinton West,8
+1477,10,1,68,East Chelsea,8
+3403,11,1,74,East Harlem North,8
+516,12,1,75,East Harlem South,8
+1991,13,1,79,East Village,8
+2384,14,1,87,Financial District North,8
+3642,15,1,88,Financial District South,7
+1334,16,1,90,Flatiron,8
+4189,17,1,100,Garment District,8
+1127,18,1,107,Gramercy,8
+1374,19,1,113,Greenwich Village North,8
+1586,20,1,114,Greenwich Village South,8
+1134,21,1,116,Hamilton Heights,8
+1120,22,1,120,Highbridge Park,8
+32,23,1,125,Hudson Sq,8
+2332,24,1,127,Inwood,8
+3032,25,1,128,Inwood Hill Park,8
+2746,26,1,137,Kips Bay,8
+2361,27,1,140,Lenox Hill East,8
+3602,28,1,141,Lenox Hill West,8
+3020,29,1,142,Lincoln Square East,8
+3462,30,1,143,Lincoln Square West,8
+3086,31,1,144,Little Italy/NoLiTa,7
+3461,32,1,148,Lower East Side,8
+2624,33,1,151,Manhattan Valley,7
+3830,34,1,152,Manhattanville,8
+1660,35,1,158,Meatpacking/West Village West,8
+1078,36,1,161,Midtown Center,8
+1559,37,1,162,Midtown East,8
+3222,38,1,163,Midtown North,8
+778,39,1,164,Midtown South,8
+150,40,1,166,Morningside Heights,8
+3296,41,1,170,Murray Hill,8
+173,42,1,186,Penn Station/Madison Sq West,8
+1033,43,1,209,Seaport,8
+1851,44,1,211,SoHo,8
+1410,45,1,224,Stuy Town/Peter Cooper Village,8
+3668,46,1,229,Sutton Place/Turtle Bay North,8
+2458,47,1,230,Times Sq/Theatre District,8
+3615,48,1,231,TriBeCa/Civic Center,8
+2216,49,1,232,Two Bridges/Seward Park,8
+2014,50,1,233,UN/Turtle Bay South,8
+2435,51,1,234,Union Sq,8
+1367,52,1,236,Upper East Side North,8
+1307,53,1,237,Upper East Side South,8
+3493,54,1,238,Upper West Side North,8
+2587,55,1,239,Upper West Side South,8
+2758,56,1,243,Washington Heights North,7
+2710,57,1,244,Washington Heights South,8
+785,58,1,246,West Chelsea/Hudson Yards,8
+2557,59,1,249,West Village,8
+401,60,1,261,World Trade Center,8
+2381,61,1,262,Yorkville East,8
+2835,62,1,263,Yorkville West,8

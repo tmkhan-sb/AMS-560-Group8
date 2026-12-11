@@ -1,0 +1,3 @@
+# Four simulations at once in a process pool; must not change results.
+extends: sequential
+n_parallel_sim: 4

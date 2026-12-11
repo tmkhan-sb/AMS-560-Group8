@@ -1,0 +1,138 @@
+85849-src.FleetSimulationBase-WARNING-ZONE SYSTEM /Users/talhakhan/Documents/testing-AMS-560/data/zones IS LOADED: THIS IS NOT USED FOR REBALANCING ANYMORE!
+85849-src.FleetSimulationBase-INFO-Initialization of network and routing engine...
+85849-src.routing.road.NetworkTTMatrix-INFO-	 ... loading nodes from /Users/talhakhan/Documents/testing-AMS-560/data/networks/nodes.csv ...
+85849-src.routing.road.NetworkTTMatrix-INFO-	 ... loading edges from /Users/talhakhan/Documents/testing-AMS-560/data/networks/edges.csv ...
+85849-src.routing.road.NetworkTTMatrix-INFO-Loaded travel time scaling factors from /Users/talhakhan/Documents/testing-AMS-560/data/networks/2018-11-12_mean_tt_factor_hourly.csv
+85849-src.FleetSimulationBase-INFO-Initialization of line-based public transportation...
+85849-src.FleetSimulationBase-INFO-Initialization of travelers...
+85849-src.demand.demand-INFO-init(): 0/42799 requests removed (rq_time not in simulation time)
+85849-src.demand.demand-INFO-init(): 0/42799 requests removed (start == end)
+85849-src.FleetSimulationBase-INFO-Initialization of MoD fleets...
+85849-src.fleetctrl.FleetControlBase-INFO-Scenario T1_1000
+Operator 0 control strategy: PoolingInsertionHeuristicOnly
+	 control function: {'func_key': 'distance_and_user_times_man', 'vot': 0.45833, 'dc': 0.0694}
+Operator 0 additional strategies:
+	 RV Heuristics: {}
+	 Stop-Insert Heuristics: {}
+	 Charging: None
+	 On-Street Parking: True
+	 Repositioning: None
+	 Dynamic Pricing: None
+	 Dynamic Fleet Sizing: None
+
+85849-src.fleetctrl.pooling.objectives-INFO- -> assignment_reward_per_rq for objective function: 100000.0
+85849-src.fleetctrl.pooling.objectives-INFO- -> ignore_reservation_stop: True
+85849-src.FleetSimulationBase-INFO-Simulation environment specific initializations...
+85849-src.FleetSimulationBase-INFO-Creating or loading initial vehicle states...
+85849-src.FleetSimulationBase-INFO-Initialization of scenario T1_1000 successful.
+85849-src.FleetSimulationBase-INFO-No broker type specified, using default BrokerBasic
+85849-src.routing.road.NetworkTTMatrix-INFO-update network at 0
+85849-src.fleetctrl.FleetControlBase-WARNING-inform_network_travel_time_update not implemented for this operator
+85849-src.FleetSimulationBase-INFO-Saving final simulation state.
+85849-src.FleetSimulationBase-INFO-record_remaining_assignments()
+85849-src.FleetSimulationBase-INFO-	 time 86400, remaining tasks 611
+85849-src.FleetSimulationBase-INFO-	 time 86430, remaining tasks 583
+85849-src.FleetSimulationBase-INFO-	 time 86460, remaining tasks 555
+85849-src.FleetSimulationBase-INFO-	 time 86490, remaining tasks 526
+85849-src.FleetSimulationBase-INFO-	 time 86520, remaining tasks 491
+85849-src.FleetSimulationBase-INFO-	 time 86550, remaining tasks 456
+85849-src.FleetSimulationBase-INFO-	 time 86580, remaining tasks 429
+85849-src.FleetSimulationBase-INFO-	 time 86610, remaining tasks 407
+85849-src.FleetSimulationBase-INFO-	 time 86640, remaining tasks 384
+85849-src.FleetSimulationBase-INFO-	 time 86670, remaining tasks 360
+85849-src.FleetSimulationBase-INFO-	 time 86700, remaining tasks 344
+85849-src.FleetSimulationBase-INFO-	 time 86730, remaining tasks 325
+85849-src.FleetSimulationBase-INFO-	 time 86760, remaining tasks 302
+85849-src.FleetSimulationBase-INFO-	 time 86790, remaining tasks 277
+85849-src.FleetSimulationBase-INFO-	 time 86820, remaining tasks 254
+85849-src.FleetSimulationBase-INFO-	 time 86850, remaining tasks 241
+85849-src.FleetSimulationBase-INFO-	 time 86880, remaining tasks 234
+85849-src.FleetSimulationBase-INFO-	 time 86910, remaining tasks 229
+85849-src.FleetSimulationBase-INFO-	 time 86940, remaining tasks 223
+85849-src.FleetSimulationBase-INFO-	 time 86970, remaining tasks 215
+85849-src.FleetSimulationBase-INFO-	 time 87000, remaining tasks 202
+85849-src.FleetSimulationBase-INFO-	 time 87030, remaining tasks 190
+85849-src.FleetSimulationBase-INFO-	 time 87060, remaining tasks 183
+85849-src.FleetSimulationBase-INFO-	 time 87090, remaining tasks 179
+85849-src.FleetSimulationBase-INFO-	 time 87120, remaining tasks 173
+85849-src.FleetSimulationBase-INFO-	 time 87150, remaining tasks 164
+85849-src.FleetSimulationBase-INFO-	 time 87180, remaining tasks 156
+85849-src.FleetSimulationBase-INFO-	 time 87210, remaining tasks 148
+85849-src.FleetSimulationBase-INFO-	 time 87240, remaining tasks 142
+85849-src.FleetSimulationBase-INFO-	 time 87270, remaining tasks 135
+85849-src.FleetSimulationBase-INFO-	 time 87300, remaining tasks 122
+85849-src.FleetSimulationBase-INFO-	 time 87330, remaining tasks 113
+85849-src.FleetSimulationBase-INFO-	 time 87360, remaining tasks 109
+85849-src.FleetSimulationBase-INFO-	 time 87390, remaining tasks 103
+85849-src.FleetSimulationBase-INFO-	 time 87420, remaining tasks 94
+85849-src.FleetSimulationBase-INFO-	 time 87450, remaining tasks 81
+85849-src.FleetSimulationBase-INFO-	 time 87480, remaining tasks 70
+85849-src.FleetSimulationBase-INFO-	 time 87510, remaining tasks 63
+85849-src.FleetSimulationBase-INFO-	 time 87540, remaining tasks 60
+85849-src.FleetSimulationBase-INFO-	 time 87570, remaining tasks 54
+85849-src.FleetSimulationBase-INFO-	 time 87600, remaining tasks 46
+85849-src.FleetSimulationBase-INFO-	 time 87630, remaining tasks 43
+85849-src.FleetSimulationBase-INFO-	 time 87660, remaining tasks 42
+85849-src.FleetSimulationBase-INFO-	 time 87690, remaining tasks 42
+85849-src.FleetSimulationBase-INFO-	 time 87720, remaining tasks 42
+85849-src.FleetSimulationBase-INFO-	 time 87750, remaining tasks 41
+85849-src.FleetSimulationBase-INFO-	 time 87780, remaining tasks 37
+85849-src.FleetSimulationBase-INFO-	 time 87810, remaining tasks 32
+85849-src.FleetSimulationBase-INFO-	 time 87840, remaining tasks 28
+85849-src.FleetSimulationBase-INFO-	 time 87870, remaining tasks 25
+85849-src.FleetSimulationBase-INFO-	 time 87900, remaining tasks 22
+85849-src.FleetSimulationBase-INFO-	 time 87930, remaining tasks 20
+85849-src.FleetSimulationBase-INFO-	 time 87960, remaining tasks 19
+85849-src.FleetSimulationBase-INFO-	 time 87990, remaining tasks 16
+85849-src.FleetSimulationBase-INFO-	 time 88020, remaining tasks 14
+85849-src.FleetSimulationBase-INFO-	 time 88050, remaining tasks 13
+85849-src.FleetSimulationBase-INFO-	 time 88080, remaining tasks 12
+85849-src.FleetSimulationBase-INFO-	 time 88110, remaining tasks 12
+85849-src.FleetSimulationBase-INFO-	 time 88140, remaining tasks 11
+85849-src.FleetSimulationBase-INFO-	 time 88170, remaining tasks 10
+85849-src.FleetSimulationBase-INFO-	 time 88200, remaining tasks 10
+85849-src.FleetSimulationBase-INFO-	 time 88230, remaining tasks 10
+85849-src.FleetSimulationBase-INFO-	 time 88260, remaining tasks 8
+85849-src.FleetSimulationBase-INFO-	 time 88290, remaining tasks 6
+85849-src.FleetSimulationBase-INFO-	 time 88320, remaining tasks 6
+85849-src.FleetSimulationBase-INFO-	 time 88350, remaining tasks 6
+85849-src.FleetSimulationBase-INFO-	 time 88380, remaining tasks 6
+85849-src.FleetSimulationBase-INFO-	 time 88410, remaining tasks 6
+85849-src.FleetSimulationBase-INFO-	 time 88440, remaining tasks 6
+85849-src.FleetSimulationBase-INFO-	 time 88470, remaining tasks 6
+85849-src.FleetSimulationBase-INFO-	 time 88500, remaining tasks 6
+85849-src.FleetSimulationBase-INFO-	 time 88530, remaining tasks 6
+85849-src.FleetSimulationBase-INFO-	 time 88560, remaining tasks 5
+85849-src.FleetSimulationBase-INFO-	 time 88590, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88620, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88650, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88680, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88710, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88740, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88770, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88800, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88830, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88860, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88890, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88920, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88950, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 88980, remaining tasks 4
+85849-src.FleetSimulationBase-INFO-	 time 89010, remaining tasks 3
+85849-src.FleetSimulationBase-INFO-	 time 89040, remaining tasks 2
+85849-src.FleetSimulationBase-INFO-	 time 89070, remaining tasks 2
+85849-src.FleetSimulationBase-INFO-	 time 89100, remaining tasks 2
+85849-src.FleetSimulationBase-INFO-	 time 89130, remaining tasks 2
+85849-src.FleetSimulationBase-INFO-	 time 89160, remaining tasks 2
+85849-src.FleetSimulationBase-INFO-	 time 89190, remaining tasks 2
+85849-src.FleetSimulationBase-INFO-	 time 89220, remaining tasks 2
+85849-src.FleetSimulationBase-INFO-	 time 89250, remaining tasks 2
+85849-src.FleetSimulationBase-INFO-	 time 89280, remaining tasks 2
+85849-src.FleetSimulationBase-INFO-	 time 89310, remaining tasks 2
+85849-src.FleetSimulationBase-INFO-	 time 89340, remaining tasks 2
+85849-src.FleetSimulationBase-INFO-	 time 89370, remaining tasks 1
+85849-src.FleetSimulationBase-INFO-	 time 89400, remaining tasks 0
+85849-src.FleetSimulationBase-INFO-Scenario T1_1000 finished:
+      initialization : 0:00:36 h
+          simulation : 0:27:25 h
+          evaluation : 0:00:04 h
+
