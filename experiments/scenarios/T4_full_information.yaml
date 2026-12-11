@@ -1,5 +1,5 @@
 # Table T4, perfect-information row: the forecaster is given the true event in advance (no key needed).
-study: T4_midtown
+study: T4
 evaluation: evaluation/midtown_share50
 layers:
   - base_1500_2100

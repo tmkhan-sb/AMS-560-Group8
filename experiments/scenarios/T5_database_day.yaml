@@ -1,5 +1,5 @@
 # Table T5: four database events on one full day. The controller runs need GEMINI_API_KEY (see README).
-study: T5_database_day
+study: T5
 evaluation: evaluation/database_day
 layers:
   - base
@@ -17,5 +17,7 @@ vary:
   stream:
     - stream/noise_only        # garbled text and duplicated posts, no wrong facts
     - stream/adversarial       # the same noise plus misinformation
-name: "{stream}_{event_processing}_{repositioning}_seed{seed}"
+name: "{stream}_{repositioning}_seed{seed}"
+skip:
+  - adversarial_reservation5_seed0   # reads no posts, so it would repeat noise_reservation5_seed0
 execution: execution/sequential

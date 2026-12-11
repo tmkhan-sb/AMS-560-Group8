@@ -108,7 +108,7 @@ class Run:
 
 
 def expand(scenario_file: str | Path) -> tuple[dict, list[Run]]:
-    """Return (scenario spec, one Run per combination of the `vary` layers)."""
+    """Return (scenario spec, one Run per combination of the `vary` layers, minus any listed under `skip`)."""
     spec = yaml.safe_load(Path(scenario_file).read_text())
     shared = [load_layer(n) for n in spec.get("layers", [])]
     execution = load_layer(spec["execution"]) if spec.get("execution") else None
@@ -124,6 +124,8 @@ def expand(scenario_file: str | Path) -> tuple[dict, list[Run]]:
         name = spec["name"].format(**fields)
         params.update(study_name=spec["study"], scenario_name=name)
         runs.append(Run(name, params, layers))
+    skip = set(spec.get("skip", []))      # combinations the scenario leaves out
+    runs = [r for r in runs if r.name not in skip]
     names = [r.name for r in runs]
     if len(set(names)) != len(names):
         raise ValueError(f"run names are not unique: {names}")

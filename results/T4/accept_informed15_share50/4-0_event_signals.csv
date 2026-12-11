@@ -1,0 +1,5 @@
+sim_time,kind,event_id,attr,value,stake,cost,reason
+63900,accept,evt-20181112-161-concert,,,0.0005348249071786743,0.0,confidence good enough for the plan
+65700,focus,evt-20181112-161-concert,,,22.21153299419163,0.0,
+65700,verify,evt-20181112-161-concert,location,161,22.21153299419163,6.25,
+66600,accept,evt-20181112-161-concert,,,2.2305433454455064e-06,0.0,confidence good enough for the plan

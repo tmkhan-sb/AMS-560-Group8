@@ -1,5 +1,5 @@
 # Table T4: one event at Midtown Center, 15:00-21:00. The controller runs need GEMINI_API_KEY (see README).
-study: T4_midtown
+study: T4
 evaluation: evaluation/midtown_share50
 layers:
   - base_1500_2100
@@ -17,4 +17,6 @@ vary:
     - stream/midtown_accept           # the real event, reported without planted errors
     - stream/midtown_adversarial      # the same, plus a coordinated fake event at Madison Square Garden
 name: "{stream}_{repositioning}_{forecaster}"
+skip:
+  - adversarial_reservation5_share50   # reads no posts, so it would repeat accept_reservation5_share50
 execution: execution/sequential

@@ -1,0 +1,16 @@
+sim_time,kind,event_id,attr,value,stake,cost,reason
+42300,accept,evt-20181112-142-evt,,,0.012793680022419795,0.0,confidence good enough for the plan
+43200,accept,evt-20181112-161-concert,,,0.02388907056507751,0.0,confidence good enough for the plan
+45000,focus,evt-20181112-161-concert,,,23.53876227674003,0.0,
+45000,verify,evt-20181112-161-concert,location,161,23.53876227674003,6.25,
+45900,accept,evt-20181112-246-festival,,,0.014488331695787289,0.0,confidence good enough for the plan
+45900,accept,evt-20181112-161-concert,,,0.0,0.0,confidence good enough for the plan
+50400,accept,evt-20181112-186-game,,,0.46936738537620043,0.0,confidence good enough for the plan
+56700,drop,evt-20181112-142-evt,,,0.0,0.0,event is over
+56700,drop,evt-20181112-161-concert,,,0.0,0.0,event is over
+56700,stop_tracking,evt-20181112-142-evt,,,0.0,0.0,over
+56700,stop_tracking,evt-20181112-161-concert,,,0.0,0.0,over
+60300,drop,evt-20181112-246-festival,,,0.0,0.0,event is over
+60300,stop_tracking,evt-20181112-246-festival,,,0.0,0.0,over
+64800,drop,evt-20181112-186-game,,,0.0,0.0,event is over
+64800,stop_tracking,evt-20181112-186-game,,,0.0,0.0,over

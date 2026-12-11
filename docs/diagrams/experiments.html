@@ -158,7 +158,7 @@ ul.notes{padding-left:20px;max-width:80ch}ul.notes li{margin-bottom:8px}
 <h2>One scenario, four runs</h2>
 <p><code>T4_midtown.yaml</code> (Table T4) fixes seven layers (base_1500_2100, demand, fleet, the share-50 forecaster, the controller, the Midtown event and the Gemini reader) and varies two, two options each: <code>repositioning</code> × <code>stream</code>. Names follow <code>{stream}_{repositioning}_{forecaster}</code>, built from each layer's <code>_meta.tag</code>.</p>
 <div class="grid8" id="runs"></div>
-<p style="margin-top:14px;font-size:14px;color:var(--mute)">Highlighted: the three runs that are rows of Table T4. The fourth reads no posts, so it repeats the first. The full-information row comes from <code>T4_full_information.yaml</code>. The full product always expands; pick runs with <code>--only</code>.</p>
+<p style="margin-top:14px;font-size:14px;color:var(--mute)">Highlighted: the three runs that are rows of Table T4. The fourth reads no posts, so it would repeat the first; the scenario leaves it out with <code>skip:</code>. The full-information row comes from <code>T4_full_information.yaml</code>. Pick runs with <code>--only</code>.</p>
 </section>
 
 <section class="band">

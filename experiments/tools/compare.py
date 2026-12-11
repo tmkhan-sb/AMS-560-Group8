@@ -1,8 +1,8 @@
 """Compare each run of a study against its no-information baseline.
 
-    python experiments/tools/compare.py T4_midtown        # Table T4 (all T4_* scenarios write to results/T4_midtown)
-    python experiments/tools/compare.py T5_database_day   # Table T5
-    python experiments/tools/compare.py T5_database_day --out results/T5_database_day/comparison.csv
+    python experiments/tools/compare.py T4_midtown  # Table T4 (all T4_* scenarios write to results/T4)
+    python experiments/tools/compare.py T5_database_day  # Table T5
+    python experiments/tools/compare.py T5_database_day --out results/T5/comparison.csv
 
 Reads the scenario's evaluation layer (scenario key `evaluation:`, e.g. evaluation/database_day: warm-up end,
 event window, event zones, baseline repositioning tag) and, per run, results/<study>/<run>/:
@@ -46,20 +46,10 @@ def node_tlc():
 
 def run_metrics(folder, params, ev, node_to_tlc):
     users = pd.read_csv(folder / "1_user-stats.csv")
-    users = users[(users["rq_time"] >= ev["warmup_end"]) &
-                  (users["rq_time"] < ev.get("scoring_end", params["end_time"]))]
+    users = users[users["rq_time"] >= ev["warmup_end"]]
     served = users["pickup_time"].notna()
     wait = users["pickup_time"] - users["rq_time"]
     out = {"requests": len(users), "served_%": 100 * served.mean(), "wait_s": wait[served].mean()}
-    fleet = sum(params["op_fleet_composition"].values())
-    scoring_end = min(ev.get("scoring_end", params["end_time"]), params["end_time"])
-    hours = (scoring_end - max(ev["warmup_end"], params["start_time"])) / 3600
-    moves = folder / "4-0_greedy_moves.csv"
-    out.update({"served": int(served.sum()),
-                "wait_over_5min_%": 100 * (wait[served] > 300).mean(),
-                "trips_per_vehicle_hour": int(served.sum()) / (fleet * hours),
-                "repositioning_trips": len(pd.read_csv(moves)) if moves.is_file() else 0})
-
 
     riders_file = ROOT / "data" / "demand" / str(params["rq_file"]).replace(".csv", "_riders.csv")
     if riders_file.is_file():
@@ -123,8 +113,6 @@ def study_table(scenario_name):
     meta = _layer(scenario["evaluation"])["_meta"]
     ev = {"warmup_end": _clock(meta["warmup_end"]), "window": [_clock(t) for t in meta["event_window"]],
           "event_zones": [int(z) for z in meta["event_zones"]]}
-    if "scoring_end" in meta:
-        ev["scoring_end"] = _clock(meta["scoring_end"])
     # informed repositioning tag -> tag of its no-information baseline
     pairs = meta["baseline"] if isinstance(meta["baseline"], dict) else {"event_informed_surge_5": meta["baseline"]}
     tag = lambda layer: _layer("policy_configs/repositioning/" + layer)["_meta"]["tag"]

@@ -1,0 +1,2 @@
+sim_time,kind,event_id,attr,value,stake,cost,reason
+63900,accept,evt-20181112-161-concert,,,0.0004374188546398694,0.0,confidence good enough for the plan

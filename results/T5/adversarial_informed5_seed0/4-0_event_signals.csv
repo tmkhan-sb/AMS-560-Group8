@@ -1,0 +1,62 @@
+sim_time,kind,event_id,attr,value,stake,cost,reason
+25200,request_missing,evt-20181112-142-evt,magnitude,,0.0,0.0,hedged with likely values
+28800,request_missing,evt-20181112-246-festival,magnitude,,0.0,0.0,hedged with likely values
+29700,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+29700,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+31500,drop,evt-20181112-151-evt,,,0.0,0.0,"P(exists) 0.25, ignoring it costs $0"
+33300,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+33300,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+36900,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+36900,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+37800,drop,evt-20181112-148-game,,,0.0,0.0,"P(exists) 0.25, ignoring it costs $0"
+38700,accept,evt-20181112-142-evt,,,0.011628945893075856,0.0,confidence good enough for the plan
+40500,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+40500,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+41400,focus,evt-20181112-142-evt,,,198.78961332905251,0.0,
+41400,verify,evt-20181112-142-evt,end_time,2018-11-12 11:00:00,198.78961332905251,6.25,
+42300,accept,evt-20181112-142-evt,,,9.527563162431405e-05,0.0,confidence good enough for the plan
+43200,focus,evt-20181112-142-evt,,,36.68086077976983,0.0,
+43200,accept,evt-20181112-161-concert,,,0.04303423494831625,0.0,confidence good enough for the plan
+43200,verify,evt-20181112-142-evt,end_time,2018-11-12 12:00:00,36.68086077976983,6.25,
+44100,focus,evt-20181112-161-concert,,,37.03640190984566,0.0,
+44100,accept,evt-20181112-142-evt,,,0.0010487889870600794,0.0,confidence good enough for the plan
+44100,verify,evt-20181112-161-concert,end_time,2018-11-12 12:15:00,37.03640190984566,6.25,
+44100,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+44100,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+45000,accept,evt-20181112-161-concert,,,1.4348696740717057,0.0,confidence good enough for the plan
+47700,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+47700,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+49500,accept,evt-20181112-246-festival,,,0.01564433341265948,0.0,confidence good enough for the plan
+51300,focus,evt-20181112-246-festival,,,429.590449366508,0.0,
+51300,verify,evt-20181112-246-festival,end_time,2018-11-12 14:00:00,429.590449366508,6.25,
+51300,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+51300,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+54000,accept,evt-20181112-186-game,,,0.44086079440231835,0.0,confidence good enough for the plan
+54900,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+54900,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+55800,drop,evt-20181112-142-evt,,,0.0,0.0,event is over
+55800,focus,evt-20181112-186-game,,,336.84708163289594,0.0,
+55800,verify,evt-20181112-186-game,location,186,336.84708163289594,6.25,
+55800,stop_tracking,evt-20181112-142-evt,,,0.0,0.0,over
+58500,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+58500,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+59400,drop,evt-20181112-161-concert,,,0.0,0.0,event is over
+59400,stop_tracking,evt-20181112-161-concert,,,0.0,0.0,over
+60300,drop,evt-20181112-246-festival,,,0.0,0.0,event is over
+60300,stop_tracking,evt-20181112-246-festival,,,0.0,0.0,over
+62100,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+62100,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+64800,drop,evt-20181112-186-game,,,0.0,0.0,event is over
+64800,stop_tracking,evt-20181112-186-game,,,0.0,0.0,over
+65700,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+65700,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+69300,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+69300,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+72900,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+72900,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+76500,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+76500,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+80100,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+80100,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values
+83700,request_missing,evt-20181112-unk-evt,location,,0.0,0.0,cannot place the event
+83700,request_missing,evt-20181112-unk-evt,end_time,,0.0,0.0,hedged with likely values

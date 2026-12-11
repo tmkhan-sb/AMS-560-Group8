@@ -1,5 +1,5 @@
 # Table T4 ablation: greedy and Surge Reservation every 15 minutes, without and with the controller.
-study: T4_midtown
+study: T4
 evaluation: evaluation/midtown_share50
 layers:
   - base_1500_2100

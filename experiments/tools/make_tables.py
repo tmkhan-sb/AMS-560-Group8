@@ -6,9 +6,8 @@
     python experiments/tools/make_tables.py T5 --csv results/tables --latex results/tables
 
 Each table reads the runs of one study (results/<study>/<run>/) with compare.py's metrics:
-  T2  results/T2               scenarios T2_baseline.yaml and T2.yaml
-  T4  results/T4_midtown        scenarios T4_midtown.yaml, T4_full_information.yaml, T4_repositioner_ablation.yaml
-  T5  results/T5_database_day   scenario T5_database_day.yaml
+  T4  results/T4        scenarios T4_midtown.yaml, T4_full_information.yaml, T4_repositioner_ablation.yaml
+  T5  results/T5   scenario T5_database_day.yaml
 A run that has not finished leaves its row empty, and the command that makes it is printed under the table.
 Below each table that has Gemini runs, a second block shows each Gemini run's calls, retries, errors and
 failed posts (posts whose Gemini call failed); failed posts should be 0.
@@ -28,40 +27,31 @@ from compare import ROOT, study_table
 
 # ------------------------------------------------------------------ tables (rows in report order)
 # Each row: (label, study, run, scenario file that makes the run)
-T2_ROWS = [
-    ("No repositioning", "T2", "T2_none", "T2_baseline.yaml"),
-    ("Greedy, noisy oracle", "T2", "T2_greedy_gaussian", "T2.yaml"),
-    ("Greedy, XGBoost", "T2", "T2_greedy_xgb", "T2.yaml"),
-]
-
 T4_ROWS = [
-    ("No event information", "T4_midtown", "accept_reservation5_share50", "T4_midtown.yaml"),
-    ("Controller reading posts", "T4_midtown", "accept_informed5_share50", "T4_midtown.yaml"),
-    ("Perfect information (true event in advance)", "T4_midtown", "accept_reservation5_oracle50",
+    ("No event information", "T4", "accept_reservation5_share50", "T4_midtown.yaml"),
+    ("Controller reading posts", "T4", "accept_informed5_share50", "T4_midtown.yaml"),
+    ("Perfect information (true event in advance)", "T4", "accept_reservation5_oracle50",
      "T4_full_information.yaml"),
-    ("Controller, plus fake event campaign", "T4_midtown", "adversarial_informed5_share50", "T4_midtown.yaml"),
+    ("Controller, plus fake event campaign", "T4", "adversarial_informed5_share50", "T4_midtown.yaml"),
 ]
 T4_ABLATION_ROWS = [
-    ("Greedy every 15 min, no event information", "T4_midtown", "accept_greedy_share50",
+    ("Greedy every 15 min, no event information", "T4", "accept_greedy_share50",
      "T4_repositioner_ablation.yaml"),
-    ("Greedy every 15 min, controller", "T4_midtown", "accept_informedgreedy15_share50",
+    ("Greedy every 15 min, controller", "T4", "accept_informedgreedy15_share50",
      "T4_repositioner_ablation.yaml"),
-    ("Surge Reservation every 15 min, no event information", "T4_midtown", "accept_reservation15_share50",
+    ("Surge Reservation every 15 min, no event information", "T4", "accept_reservation15_share50",
      "T4_repositioner_ablation.yaml"),
-    ("Surge Reservation every 15 min, controller", "T4_midtown", "accept_informed15_share50",
+    ("Surge Reservation every 15 min, controller", "T4", "accept_informed15_share50",
      "T4_repositioner_ablation.yaml"),
 ]
 T5_ROWS = [
-    ("No event information", "T5_database_day", "noise_gemini_reservation5_seed0", "T5_database_day.yaml"),
-    ("Controller, noisy posts", "T5_database_day", "noise_gemini_informed5_seed0", "T5_database_day.yaml"),
-    ("Controller, misinformation", "T5_database_day", "adversarial_gemini_informed5_seed0", "T5_database_day.yaml"),
+    ("No event information", "T5", "noise_reservation5_seed0", "T5_database_day.yaml"),
+    ("Controller, noisy posts", "T5", "noise_informed5_seed0", "T5_database_day.yaml"),
+    ("Controller, misinformation", "T5", "adversarial_informed5_seed0", "T5_database_day.yaml"),
 ]
 
 # The values printed in the report, per run, in column order. Update them when the report changes.
 REPORT = {
-    "T2_none": ("84.7", "4.82", "52.5", "0"),
-    "T2_greedy_gaussian": ("95.9", "3.43", "28.3", "2,677"),
-    "T2_greedy_xgb": ("98.7", "2.67", "17.0", "3,698"),
     "accept_reservation5_share50": ("27.2", "104 / 383", "91.5"),
     "accept_informed5_share50": ("54.0", "207 / 383", "84.8"),
     "accept_reservation5_oracle50": ("54.3", "208 / 383", "85.1"),
@@ -70,20 +60,15 @@ REPORT = {
     "accept_informedgreedy15_share50": ("22.5", None, None),
     "accept_reservation15_share50": ("21.1", None, None),
     "accept_informed15_share50": ("54.6", None, None),
-    "noise_gemini_reservation5_seed0": ("37.1", "83.8", "5.85", "1,404", "–"),
-    "noise_gemini_informed5_seed0": ("54.6", "81.0", "4.28", "908", "1 ($6.25)"),
-    "adversarial_gemini_informed5_seed0": ("46.0", "76.5", "5.68", "1,119", "5 ($31.25)"),
+    "noise_reservation5_seed0": ("37.1", "83.8", "5.85", "1,404", "–"),
+    "noise_informed5_seed0": ("54.6", "81.0", "4.28", "908", "1 ($6.25)"),
+    "adversarial_informed5_seed0": ("46.0", "76.5", "5.68", "1,119", "5 ($31.25)"),
 }
 
 
 # ------------------------------------------------------------------ cells
 def _pct(x):
     return "" if pd.isna(x) else f"{x:.1f}"
-
-
-def _t2_cells(m):
-    return (_pct(m["served_%"]), f"{m['wait_s'] / 60:.2f}", _pct(m["wait_over_5min_%"]),
-            f"{int(m['repositioning_trips']):,}")
 
 
 def _t4_cells(m):
@@ -103,11 +88,6 @@ def _t5_cells(m):
 
 
 TABLES = {
-    "T2": [dict(title="Table T2. Forecaster under greedy repositioning: 10% Monday sample, 400 taxis; "
-                      "full day, scored 08:00-24:00. Waits are among served riders; repositioning "
-                      "trips count whole-day dispatch instructions, including interrupted moves.",
-                columns=["All riders served (%)", "Mean wait (min)", "Waiting over 5 min (%)",
-                         "Repositioning trips"], rows=T2_ROWS, cells=_t2_cells, name="T2")],
     "T4": [dict(title="Table T4. One 15,000-person event at Midtown Center ending 18:00; event riders over the "
                       "following hour; 15:00-21:00; Surge Reservation every 5 minutes.",
                 columns=["Event riders served (%)", "Event riders served (count)", "Other riders served (%)"],

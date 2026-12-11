@@ -177,8 +177,9 @@ The forecaster uses the same rule, so injected riders and forecast agree.
   `python experiments/tools/add_event_riders.py --event experiments/streams/midtown_1800_accept.json --taxi-share 0.5 --event-scale 0.05 --departure-min 60 --out-suffix midtown_share50`
 - Layers: `base_1500_2100`, `events/midtown_1800_share50`, `forecaster/xgboost_event_share50` (+ `_oracle`),
   `stream/midtown_accept`, `stream/midtown_adversarial` (adds a fake MSG campaign, zone 186, 18:15).
-- Scenarios (15:00-21:00, 200 vehicles), all writing to `results/T4_midtown/`: `T4_midtown.yaml` (no event
-  information and the controller, each with the `midtown_accept` and `midtown_adversarial` streams),
+- Scenarios (15:00-21:00, 200 vehicles), all writing to `results/T4/`: `T4_midtown.yaml` (no event
+  information with the `midtown_accept` stream, and the controller with the `midtown_accept` and
+  `midtown_adversarial` streams),
   `T4_full_information.yaml` (the oracle forecaster, no controller) and `T4_repositioner_ablation.yaml` (greedy
   and Surge Reservation every 15 minutes, without and with the controller).
 
@@ -190,7 +191,7 @@ python experiments/run.py experiments/scenarios/T4_midtown.yaml                 
 python experiments/run.py experiments/scenarios/T4_full_information.yaml         # full info (no key needed)
 python experiments/run.py experiments/scenarios/T4_repositioner_ablation.yaml    # greedy_15 and surge_reservation_15, without and with the controller
 python experiments/tools/make_tables.py T4 --check                               # Table T4 and its ablation, checked against the report
-python experiments/tools/compare.py T4_midtown                                   # every metric -> results/T4_midtown/comparison.csv
+python experiments/tools/compare.py T4_midtown                                   # every metric -> results/T4/comparison.csv
 ```
 
 `compare.py` reports served event riders and other riders, waits in zone 161 from 18:00 to 19:00, verifications,
@@ -236,9 +237,9 @@ counts in `4-0_event_llm.csv`; temperature is 0. Repeated seeds: `seed/stream0`,
 (`op_event_stream_seed`, new report streams for the same events).
 
 **E. Scenario and comparison (Table T5).** `experiments/scenarios/T5_database_day.yaml` runs the database layers:
-[surge_reservation_5, event_informed_surge_5] x [noise_only, adversarial], with Gemini reading the posts, full day. The forecaster is `xgboost_event_share50` (the same taxi-share rule as the injected riders).
+surge_reservation_5 with noise_only (the no-information baseline; it reads no posts, so the adversarial copy is skipped) and event_informed_surge_5 with noise_only and adversarial, with Gemini reading the posts, full day. The forecaster is `xgboost_event_share50` (the same taxi-share rule as the injected riders).
 `evaluation/database_day` holds the warm-up (00:00-08:00 excluded), the event window and zones, and the
-baseline. `experiments/tools/compare.py T5_database_day` writes `results/T5_database_day/comparison.csv`:
+baseline. `experiments/tools/compare.py T5_database_day` writes `results/T5/comparison.csv`:
 served riders, event riders, event-zone requests and wait times, empty repositioning km, verification spend,
 misinformation accepted or rejected, and Gemini calls and failed posts, each against the baseline.
 `experiments/tools/make_tables.py T5 --check` prints Table T5 and checks it against the report.
