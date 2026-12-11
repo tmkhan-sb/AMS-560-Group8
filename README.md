@@ -119,8 +119,27 @@ against its no-information baseline, to `results/<study>/comparison.csv`.
 
 ### Tables T1 to T3
 
-Being added: the configurations for T1, T2 and the forecast ablation of T3, and these tables in `make_tables.py`.
-The main T3 rows come from `python experiments/run.py experiments/scenarios/surge_x2.yaml`.
+T1 fleet calibration is `experiments/scenarios/T1.yaml` (20% sample; 20, 200, 500 and 1,000 taxis).
+T2 reproduces the no-event 10% sample with 400 taxis, scored 08:00-24:00:
+
+```bash
+python experiments/tools/make_uniform_fleet.py 400 --rng python
+python experiments/run.py experiments/scenarios/T2_baseline.yaml
+python experiments/run.py experiments/scenarios/T2.yaml
+python experiments/tools/make_tables.py T2 --check --csv results/tables --latex results/tables
+python experiments/tools/compare.py T2
+```
+
+T2 uses the original historical placement RNG (`--rng python`); the generator's default remains NumPy for
+T1. Both placements are uniform, but seed 0 alone does not specify which zones get the extra cars. T2 has
+no event riders or event table, no LLM/controller, Gaussian relative noise std 0.2 (seed 0, scale 1), and the
+saved median XGBoost model at scale 0.10 (10% sampling, without a calibration multiplier). Both greedy runs
+use 15-minute decisions and a 60-minute horizon. Repositioning trips in T2 count whole-day dispatch
+instructions, not necessarily completed relocation legs. Wait statistics include served riders only.
+Configs and raw results are committed under `results/T2/`; verification/provenance are described there.
+
+The forecast ablation of T3 is pending. Its main rows come from
+`python experiments/run.py experiments/scenarios/surge_x2.yaml`.
 
 ### Demand model (optional)
 

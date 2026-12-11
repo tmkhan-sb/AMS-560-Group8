@@ -1,0 +1,3 @@
+# T2: plain Monday 10% sample, draw 1; no injected event requests.
+_meta: {tag: noevent, sample: sample10}
+rq_file: 2018-11-12_sample_10_1.csv

@@ -1,0 +1,10 @@
+# T2 noisy oracle: sampled future OD demand with relative Gaussian error.
+_meta: {tag: gaussian}
+op_fc_type: GaussianNoiseForecast
+op_temporal_resolution: 900
+op_weight_on_fc: 1.0
+op_forecast_scale: 1.0
+op_forecast_seed: 0
+op_forecast_noise_mean: 0.0
+op_forecast_noise_std: 0.2
+op_forecast_noise_mode: relative

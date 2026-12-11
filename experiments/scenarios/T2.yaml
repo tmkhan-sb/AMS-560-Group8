@@ -1,0 +1,15 @@
+# T2 / E2: same 400-car day and greedy policy; vary only the forecasting layer.
+study: T2
+layers:
+  - base
+  - demand/monday_2018-11-12
+  - events/none_sample10
+  - fleet/fleet400_uniform
+  - policy_configs/repositioning/greedy_15
+vary:
+  forecaster:
+    - policy_configs/forecaster/gaussian
+    - policy_configs/forecaster/xgboost_sample10
+name: "T2_greedy_{forecaster}"
+execution: execution/parallel4
+evaluation: evaluation/T2

@@ -1,0 +1,11 @@
+# T2 / E2 reference: full Monday, 10% sample, 400 taxis, no repositioning or forecast.
+study: T2
+layers:
+  - base
+  - demand/monday_2018-11-12
+  - events/none_sample10
+  - fleet/fleet400_uniform
+  - policy_configs/repositioning/none
+name: "T2_none"
+execution: execution/sequential
+evaluation: evaluation/T2

@@ -1,0 +1,3 @@
+# No relocation policy; requests are still assigned by the shared fleet controller.
+_meta: {tag: none}
+op_repo_method: null

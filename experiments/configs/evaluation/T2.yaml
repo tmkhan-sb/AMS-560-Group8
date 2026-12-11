@@ -1,0 +1,8 @@
+# Scoring is post-processing, not a FleetPy reset at 08:00.
+_meta:
+  warmup_end: "08:00"
+  scoring_end: "24:00"
+  event_window: ["08:00", "24:00"]
+  event_zones: []
+  baseline: {greedy_15: none}
+  repositioning_count: whole_day_greedy_dispatch_instructions

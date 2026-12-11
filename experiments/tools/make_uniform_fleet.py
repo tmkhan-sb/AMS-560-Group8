@@ -8,6 +8,7 @@ numbered zone by zone. With n = 200 this reproduces fleet200_uniform_zones_seed0
 """
 import argparse
 import csv
+import random
 from pathlib import Path
 
 import numpy as np
@@ -20,12 +21,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("n", type=int, help="fleet size")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--rng", choices=["numpy", "python"], default="numpy",
+                    help="numpy for T1; python preserves the original T2 placement")
     args = ap.parse_args()
 
     with TEMPLATE.open(newline="") as f:
         zones = list(csv.DictReader(f))
     counts = [args.n // len(zones)] * len(zones)
-    for z in np.random.default_rng(args.seed).permutation(len(zones))[: args.n % len(zones)]:
+    extras = (random.Random(args.seed).sample(list(range(len(zones))), args.n % len(zones))
+              if args.rng == "python" else np.random.default_rng(args.seed).permutation(len(zones))[: args.n % len(zones)])
+    for z in extras:
         counts[z] += 1
 
     out = STATES / f"fleet{args.n}_uniform_zones_seed{args.seed}"

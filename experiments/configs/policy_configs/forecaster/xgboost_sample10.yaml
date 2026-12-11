@@ -1,0 +1,5 @@
+# T2: saved median model, scaled once to the 10% demand sample; no event table.
+extends: xgboost_event
+_meta: {tag: xgb}
+op_forecast_scale: 0.10
+op_forecast_event_scale: 0.10
