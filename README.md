@@ -212,7 +212,7 @@ licensed data): `python demand_predictor/data_pipeline.py`.
 | Event database and true events | `database/`, `event_processing/database_truth.py` | C.F. |
 | LLM API setup | `event_processing/gemini_llm_client.py`, `llm_backend.py`, `experiments/configs/event_processing/` | T.K. |
 | Generator and ingestor | `event_processing/scenario_stream_generator.py`, `event_stream_generator.py`, `event_ingestor.py` | S.Y. |
-| OptimizerRT | `src/fleetctrl/repositioning/OptimizerRT.py` | R.T. |
+| Fleet optimization model and LP implementation | `src/fleetctrl/repositioning/OptimizerRT.py` | R.T. |
 | Repositioning policies | `src/fleetctrl/repositioning/` (Greedy, Surge Reservation, event-informed) | T.K. |
 | Event controller | `src/fleetctrl/event_control/`, `event_aware_policy.py`, `optimizer_rt_pricer.py` | M.M. |
 | Experiments and report tables | `experiments/scenarios/`, `experiments/tools/` | M.M., T.K. |
